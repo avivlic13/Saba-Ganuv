@@ -18,8 +18,8 @@ cd "Ezra+"
 ## מבנה
 | נתיב | מה זה |
 |---|---|
-| `/` | דף הבית (`frontend/index.html`): כפתור אחד שפותח את המצלמה |
-| `/tv/` | ההדרכה החיה לטלוויזיה (`frontend/tv/`), מ-clearguide-ai |
+| `/` | מעביר ל-`/tv/` |
+| `/tv/` | האפליקציה (`frontend/tv/`): דף הבית עם כפתור אחד, ואחריו ההדרכה החיה של clearguide-ai |
 | `/ws` | WebSocket ל-Gemini Live (`backend/gemini_session.py`) |
 | `/api/ai` | קריאה ל-Gemini עם טקסט ותמונה (`backend/ai.py`). משמשת גם את מצב התורות |
 | `/api/ai-check` | בדיקה: האם המפתח עובד ואילו מודלים זמינים |

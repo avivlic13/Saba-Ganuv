@@ -14,6 +14,8 @@ const overlay = $("overlay");
 const statusEl = $("status");
 const instructionEl = $("instruction");
 const startBtn = $("start");
+// The welcome screen (Ezra+ home) holds the start button; tapping it opens the camera at once.
+const welcomeEl = $("welcome");
 const stopBtn = $("stop");
 
 let ws = null;
@@ -364,7 +366,7 @@ async function start() {
     return;
   }
   startErrEl.textContent = "";
-  startBtn.hidden = true;
+  welcomeEl.hidden = true;
   setStatus("Starting camera and microphone…");
   // Create audio contexts synchronously inside the tap, before any await, or browsers
   // (Safari especially) may leave them suspended and the mic never gets processed.
@@ -470,9 +472,9 @@ function stop() {
   drawStep();
   instructionEl.textContent = "";
   renderPresses([]);
-  setStatus("Tap the yellow button to begin.");
+  setStatus("");
   stopBtn.hidden = true;
-  startBtn.hidden = false;
+  welcomeEl.hidden = false;
 }
 
 // On-screen debug line: phones have no console, so show errors where the user can see them.
@@ -487,7 +489,7 @@ function showStartError(text) {
   console.warn(text);
   startErrEl.textContent = text;
   stopBtn.hidden = true;
-  startBtn.hidden = false;
+  welcomeEl.hidden = false;
 }
 window.addEventListener("error", (e) => showDebug(`JS error: ${e.message}`));
 window.addEventListener("unhandledrejection", (e) => showDebug(`Error: ${e.reason && (e.reason.message || e.reason)}`));

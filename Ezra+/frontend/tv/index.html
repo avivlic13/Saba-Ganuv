@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
-  <title>ClearGuide</title>
+  <title>Ezra+</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
   <style>
     :root { --fg: #ffffff; --bg: #000000; --accent: #ffd60a; }
     * { box-sizing: border-box; }
@@ -14,12 +16,6 @@
     video, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
     video { object-fit: cover; }
     #overlay { pointer-events: none; }
-    #start { position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
-      background: var(--accent); color: #000; font-size: 3rem; font-weight: 800; cursor: pointer; }
-    #start[hidden] { display: none; }
-    #starterr { display: block; margin: 1.5rem auto 0; max-width: 34rem; padding: 0 1.25rem;
-      font-size: 1.1rem; font-weight: 600; line-height: 1.4; color: #000; }
-    #starterr:empty { display: none; }
     #panel { position: fixed; left: 0; right: 0; bottom: 0; padding: 1rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
       background: rgba(0,0,0,0.85); font-size: 1.75rem; line-height: 1.3; }
     #mic { height: 10px; background: #333; border-radius: 5px; margin-bottom: 0.6rem; overflow: hidden; }
@@ -37,8 +33,41 @@
     #stop { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); right: 0.75rem; font-size: 1.25rem;
       padding: 0.6rem 1.1rem; border-radius: 0.6rem; border: 3px solid #fff; background: #000; color: #fff; }
     #stop[hidden] { display: none; }
-    #home { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); left: 0.75rem; z-index: 2; font-size: 1.25rem;
-      padding: 0.6rem 1.1rem; border-radius: 0.6rem; border: 3px solid #fff; background: #000; color: #fff; text-decoration: none; }
+  </style>
+  <style>
+
+/* Ezra+ home: one thing only — live camera help for the TV (tv/). Colours from Ezra's tokens. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ece4d6,#14202a);--raised:light-dark(#f6f0e5,#1d2c38);--ink:light-dark(#1e2a33,#f6efe4);
+--muted:light-dark(#384049,#c3cbd2);--pri:light-dark(#0e5c63,#6fd0c6);--prisoft:light-dark(#d2e5e1,#173a3e);
+--acc:light-dark(#f2a541,#f5b556);--accedge:light-dark(#c57f1f,#a9741f)}
+*{box-sizing:border-box}
+#welcome{position:fixed;inset:0;z-index:5;overflow-y:auto;background:var(--bg);color:var(--ink);direction:rtl;
+  font:20px/1.5 Rubik,Assistant,"Noto Sans Hebrew",system-ui,sans-serif}
+#welcome[hidden]{display:none}
+#welcome main{min-height:100svh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:28px;
+  padding:max(24px,env(safe-area-inset-top)) 22px max(28px,env(safe-area-inset-bottom))}
+.logo{height:46px;width:auto;display:block}.logo .e{fill:var(--pri)}.logo .d{fill:var(--acc)}
+.logo .t{fill:none;stroke:var(--ink);stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.brand{display:flex;align-items:center;gap:10px}.plus{font-weight:800;font-size:40px;color:var(--acc);line-height:1}
+#welcome h1{font-size:34px;line-height:1.15;margin:0;text-wrap:balance}
+#welcome p{margin:0;color:var(--muted)}
+.pic{background:var(--prisoft);border-radius:28px;padding:22px;display:grid;place-items:center}
+.pic svg{width:min(100%,360px);height:auto}
+#start.go{border:0;width:100%;font-family:inherit;cursor:pointer;flex-direction:column;
+  display:flex;align-items:center;justify-content:center;gap:14px;min-height:88px;border-radius:24px;
+  background:var(--acc);color:#1e2a33;text-decoration:none;font-weight:800;font-size:26px;
+  box-shadow:0 8px 0 var(--accedge)}
+#start.go:active{transform:translateY(5px);box-shadow:0 3px 0 var(--accedge)}
+#start .gorow svg{width:36px;height:36px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#start.go:focus-visible{outline:4px solid var(--pri);outline-offset:4px}
+#welcome ol{margin:0;padding-inline-start:1.2em;color:var(--muted)}li{margin-bottom:6px}
+.foot{font-size:15px;margin-top:auto}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#start .gorow{display:flex;align-items:center;gap:14px}
+#starterr{display:block;font-size:16px;font-weight:600;line-height:1.4;color:#7a1d14}
+#starterr:empty{display:none}
   </style>
 </head>
 <body>
@@ -48,14 +77,55 @@
   </div>
   <div id="panel">
     <div id="mic"><div id="micbar"></div></div>
-    <div id="status">Tap the yellow button to begin.</div>
+    <div id="status"></div>
     <div id="instruction"></div>
     <div id="presses"></div>
     <div id="debug"></div>
   </div>
-  <button id="stop" hidden>Stop</button>
-  <a id="home" href="../">&larr; Ezra</a>
-  <button id="start">Start Help<span id="starterr"></span></button>
+  <button id="stop" hidden>סיום</button>
+  <div id="welcome"><main>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 155 64" role="img" aria-label="Ezra"><g class="e"><rect x="2" y="6" width="11" height="52" rx="5.5"/><rect x="2" y="6" width="19" height="11" rx="5.5"/><rect x="2" y="26.5" width="29" height="11" rx="5.5"/><rect x="2" y="47" width="40" height="11" rx="5.5"/></g><circle class="d" cx="30" cy="11.5" r="6.5"/><path class="t" transform="translate(-5 0)" d="M56.5 31.5 H79.5 L56.5 52.5 H79.5 M93.5 52.5 V31.5 M93.5 43 Q93.5 31.5 105 31.5 H109 M144.5 31.5 V52.5 M144.5 42 A10.5 10.5 0 1 1 123.5 42 A10.5 10.5 0 1 1 144.5 42"/></svg>
+    <span class="plus" aria-hidden="true">+</span>
+  </div>
+
+  <div>
+    <h1>עזרה עם הטלוויזיה, דרך המצלמה</h1>
+    <p>מכוונים את הטלפון אל הטלוויזיה, אומרים מה רוצים לעשות, ואני אגיד על איזה כפתור בשלט ללחוץ. כל פעם כפתור אחד.</p>
+  </div>
+
+  <div class="pic" aria-hidden="true">
+    <svg viewBox="0 0 360 200">
+      <rect x="20" y="18" width="200" height="120" rx="10" fill="#1e2a33"/>
+      <rect x="32" y="30" width="176" height="96" rx="6" fill="#0e5c63"/>
+      <rect x="48" y="46" width="44" height="28" rx="4" fill="#d2e5e1"/>
+      <rect x="98" y="46" width="44" height="28" rx="4" fill="none" stroke="#f5b556" stroke-width="4"/>
+      <rect x="148" y="46" width="44" height="28" rx="4" fill="#d2e5e1" opacity=".6"/>
+      <rect x="48" y="84" width="144" height="10" rx="5" fill="#d2e5e1" opacity=".5"/>
+      <path d="M100 138v22M140 138v22M84 162h72" stroke="#1e2a33" stroke-width="6" stroke-linecap="round"/>
+      <rect x="250" y="40" width="88" height="150" rx="16" fill="#1e2a33"/>
+      <rect x="258" y="52" width="72" height="104" rx="8" fill="#0e5c63"/>
+      <circle cx="294" cy="104" r="22" fill="none" stroke="#f5b556" stroke-width="5"/>
+      <circle cx="294" cy="104" r="8" fill="#f5b556"/>
+      <circle cx="294" cy="173" r="7" fill="#46525c"/>
+      <path d="M232 104h-14" stroke="#f5b556" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 8"/>
+    </svg>
+  </div>
+
+  <button class="go" id="start">
+    <span class="gorow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/></svg>
+    פתחו את המצלמה</span>
+    <span id="starterr"></span>
+  </button>
+
+  <ol>
+    <li>הטלפון יבקש אישור למצלמה ולמיקרופון. מאשרים.</li>
+    <li>מכוונים את הטלפון כך שכל מסך הטלוויזיה ייראה.</li>
+    <li>אומרים מה רוצים, למשל: "Turn on subtitles".</li>
+  </ol>
+
+  <p class="foot">Ezra+ · אב טיפוס · ההדרכה בינתיים באנגלית</p>
+</main></div>
   <script src="app.js"></script>
 </body>
 </html>
