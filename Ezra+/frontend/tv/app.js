@@ -52,7 +52,9 @@ let loudChunks = 0;
 let bargeInOpen = false;
 
 function assistantSpeaking() {
-  return playCtx && playHead > playCtx.currentTime;
+  // Turn mode speaks with the phone's own voice (speechSynthesis), so count that too.
+  const synth = window.speechSynthesis && speechSynthesis.speaking;
+  return synth || (playCtx && playHead > playCtx.currentTime);
 }
 
 function gateMic(buffer, rms) {
@@ -434,6 +436,7 @@ async function start() {
         break;
       case "step": onStep(msg.step); break;
       case "cue": playCue(msg.press, msg.lead); break;
+      case "say": speakFallback(msg.text || ""); if (msg.text) instructionEl.textContent = msg.text; break;
       case "interrupt": stopPlayback(); break;
       case "transcript": console.log(`[${msg.role}]`, msg.text); break;
       case "error": showDebug(`Server error: ${msg.message}`); setStatus("Something went wrong. Please tap Stop and try again."); break;

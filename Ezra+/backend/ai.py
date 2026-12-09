@@ -26,7 +26,8 @@ router = APIRouter()
 # Any Gemini text+vision model. Override with GEMINI_TEXT_MODEL in backend/.env.
 DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
 # Tried in order if the model above is not available for this key.
-FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"]
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+                   "gemini-flash-latest", "gemini-2.5-flash"]
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 _client = None
@@ -76,6 +77,46 @@ def _parse(text: str):
     return None
 
 
+class GeminiError(Exception):
+    def __init__(self, msg, rate_limited=False):
+        super().__init__(msg)
+        self.rate_limited = rate_limited
+
+
+async def generate(contents, config):
+    """generate_content with the first model that works for this key.
+
+    Moves on when a model is not found (404) or overloaded (503); Google's 404 text often
+    names the replacement model, which is tried next.
+    """
+    first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+    models = [first] + [m for m in FALLBACK_MODELS if m != first]
+    last_error, tried = "", []
+    while models:
+        model = models.pop(0)
+        if model in tried:
+            continue
+        tried.append(model)
+        try:
+            return await client().aio.models.generate_content(model=model, contents=contents, config=config)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            last_error = str(exc)
+            log.warning("Gemini call failed with %s: %s", model, last_error[:200])
+            if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
+                raise GeminiError(last_error, rate_limited=True)
+            if "404" in last_error or "NOT_FOUND" in last_error:
+                hint = re.search(r"use models/([\w.-]+)", last_error)
+                if hint:
+                    models.insert(0, hint.group(1))
+                continue
+            if "503" in last_error or "UNAVAILABLE" in last_error or "500" in last_error:
+                continue
+            break
+    raise GeminiError(last_error)
+
+
 @router.post("/api/ai")
 async def ai(req: AiRequest):
     if not req.messages or req.messages[-1].role != "user":
@@ -94,34 +135,13 @@ async def ai(req: AiRequest):
         response_mime_type="application/json" if req.json_mode else "text/plain",
         temperature=0.4,
     )
-    first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
-    models = [first] + [m for m in FALLBACK_MODELS if m != first]
-    resp, last_error, tried = None, "", []
-    while models:
-        model = models.pop(0)
-        if model in tried:
-            continue
-        tried.append(model)
-        try:
-            resp = await client().aio.models.generate_content(model=model, contents=contents, config=config)
-            break
-        except HTTPException:
-            raise
-        except Exception as exc:
-            last_error = str(exc)
-            log.warning("Gemini text call failed with %s: %s", model, last_error)
-            if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
-                raise HTTPException(429, "rate_limited")
-            if "404" in last_error or "NOT_FOUND" in last_error:
-                # Google often names the replacement: "... use models/gemini-x-flash ..."
-                hint = re.search(r"use models/([\w.-]+)", last_error)
-                if hint:
-                    models.insert(0, hint.group(1))
-                continue  # model name not available: try the next one
-            break
-    if resp is None:
+    try:
+        resp = await generate(contents, config)
+    except GeminiError as exc:
+        if exc.rate_limited:
+            raise HTTPException(429, "rate_limited")
         # 424, not 502: the tunnel replaces 502 answers with its own page and hides the reason.
-        raise HTTPException(424, "Gemini error: " + last_error[:400])
+        raise HTTPException(424, "Gemini error: " + str(exc)[:400])
     text = resp.text or ""
     value = _parse(text) if req.json_mode else None
     return {"value": value} if value is not None else {"text": text}

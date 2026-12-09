@@ -76,6 +76,7 @@ def build_config() -> types.LiveConnectConfig:
 
 
 _live_models_cache = None
+_live_unavailable = False  # set once every Live model name was refused
 _all_models = []
 _list_error = ""
 # Tried after the configured model and any listed ones, if Google says a name is not found.
@@ -144,7 +145,12 @@ class GuideSession:
         await self.ws.send_text(json.dumps(payload))
 
     async def run(self) -> None:
+        global _live_unavailable
         # Try the configured model, then models this key lists for Live, then known names.
+        if _live_unavailable:
+            from turn_mode import TurnGuide
+            await TurnGuide(self.ws, self.nav).run()
+            return
         listed = await live_models(self.client)
         candidates = []
         for m in [self.model] + listed + LIVE_FALLBACKS:
@@ -160,7 +166,11 @@ class GuideSession:
                     raise
                 log.warning("Live model %s refused (%s); trying the next one", model, str(exc)[:120])
                 last_exc = exc
-        raise RuntimeError("No Gemini Live model is available for this API key: " + str(last_exc)[:300])
+        # No Live model for this key: keep the phone's live camera and mic, answer in turns.
+        _live_unavailable = True
+        log.warning("No Gemini Live model for this key (%s): switching to turn mode", str(last_exc)[:200])
+        from turn_mode import TurnGuide
+        await TurnGuide(self.ws, self.nav).run()
 
     async def _run_with(self, model: str) -> None:
         self.model = model
