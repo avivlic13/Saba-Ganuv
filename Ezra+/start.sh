@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts Ezra on this Mac and prints a public https link for phones.
-# Usage (from the ezra-app folder):  ./start.sh
+# Usage (from the Ezra+ folder):  ./start.sh
 # Stop with Ctrl+C. The link changes every time you start.
 set -e
 cd "$(dirname "$0")"

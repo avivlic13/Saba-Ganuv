@@ -6,7 +6,7 @@
 
 ## הפעלה (Mac)
 ```bash
-cd ezra-app
+cd "Ezra+"
 ./start.sh
 ```
 - בהפעלה הראשונה הסקריפט מתקין את מה שצריך ומבקש מפתח Gemini בקובץ `backend/.env`. מפתח חינמי אפשר להוציא ב-https://aistudio.google.com/apikey.
