@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ezra לטלוויזיה</title>
+<meta name="claude:search" content="Ezra for TV: a Hebrew phone app that guides an older adult through changing settings in TV apps, one remote-control press at a time. The user photographs the TV, the app says and shows which single button to press, then checks the next photo. Includes a practice TV with an on-screen remote. Warm teal and apricot, large type, right-to-left.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, patient, warm — a helper sitting next to you on the sofa.
+   IDEA: the TV remote itself: every screen shows the one button to press, lit up.
+   PICTURE: the TV photo (or practice TV) with the target boxed, beside a drawn remote with one glowing key.
+   COLOUR and TYPE: Ezra tokens — teal primary, apricot accent on warm paper; Rubik, large.
+   LAYOUT: phone first, one column: screen, instruction, remote, actions; two columns from 900px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ece4d6,#14202a);--raised:light-dark(#f6f0e5,#1d2c38);--sunk:light-dark(#e2d8c7,#0f1820);
+--ink:light-dark(#1e2a33,#f6efe4);--muted:light-dark(#384049,#c3cbd2);--line:light-dark(#8a7a66,#6c7f8e);
+--pri:light-dark(#0e5c63,#6fd0c6);--onpri:light-dark(#fff,#0b2328);--prisoft:light-dark(#d2e5e1,#173a3e);
+--acc:light-dark(#f2a541,#f5b556);--accedge:light-dark(#c57f1f,#a9741f);--accsoft:light-dark(#f5e3c1,#3a2e12);
+--ok:light-dark(#175a39,#7bd3a0);--oksoft:light-dark(#d4e8da,#16342a);--bad:light-dark(#a3261c,#ff9c8f);--focus:light-dark(#2448b8,#9db6ff);
+--z:1;--r:20px;--shadow:0 1px 0 rgba(30,42,51,.05),0 6px 18px rgba(30,42,51,.1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:calc(18px*var(--z))/1.5 Rubik,Assistant,"Noto Sans Hebrew",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:4px solid var(--focus);outline-offset:3px}
+.hidden{display:none!important}
+.app{max-width:1180px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) max(4vw,14px) 40px}
+.screen{display:none}.screen.on{display:block}
+h1{font-size:calc(34px*var(--z));line-height:1.1;margin:0 0 6px;text-wrap:balance}
+h2{font-size:calc(26px*var(--z));line-height:1.15;margin:0;text-wrap:balance}
+.lead{color:var(--muted);margin:0 0 18px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;margin-bottom:12px}
+.logo{height:40px;width:auto;display:block}.logo .e{fill:var(--pri)}.logo .d{fill:var(--acc)}.logo .t{fill:none;stroke:var(--ink);stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.tvtag{font-weight:700;color:var(--pri);margin-inline-start:10px;font-size:calc(20px*var(--z))}
+.ib{min-width:56px;min-height:56px;border-radius:16px;border:2px solid var(--line);background:var(--raised);display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;font-weight:600}
+.ic{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{min-height:64px;border-radius:18px;border:0;padding:12px 20px;font-weight:700;font-size:calc(19px*var(--z));display:inline-flex;align-items:center;justify-content:center;gap:10px;text-align:center}
+.btn.pri{background:var(--acc);color:#1e2a33;box-shadow:0 6px 0 var(--accedge)}
+.btn.pri:active{transform:translateY(4px);box-shadow:0 2px 0 var(--accedge)}
+.btn.sec{background:var(--pri);color:var(--onpri)}
+.btn.q{background:transparent;border:2px solid var(--line)}
+.btn.wide{width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ================= HOME ================= -->
+<style>
+.tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:14px;margin:6px 0 22px}
+.task{display:flex;gap:14px;align-items:center;text-align:start;background:var(--raised);border:2px solid transparent;border-radius:var(--r);padding:16px;min-height:96px;box-shadow:var(--shadow)}
+.task:hover{border-color:var(--pri)}
+.task .ti{width:58px;height:58px;border-radius:16px;background:var(--prisoft);color:var(--pri);display:grid;place-items:center;flex:none}
+.task .ti .ic{width:32px;height:32px}
+.task b{display:block;font-size:calc(20px*var(--z));line-height:1.2}
+.task span{color:var(--muted);font-size:calc(15px*var(--z))}
+.task.star{background:var(--accsoft)}
+.task.star .ti{background:var(--acc);color:#1e2a33}
+.free{background:var(--raised);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
+.free p{margin:0 0 10px;font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.inp{flex:1 1 220px;min-height:60px;border-radius:16px;border:2px solid var(--line);background:var(--bg);padding:10px 16px;font-size:max(16px,calc(18px*var(--z)))}
+.mic.on{background:var(--bad);color:#fff;border-color:var(--bad)}
+.foot{color:var(--muted);font-size:calc(14px*var(--z));margin-top:22px}
+</style>
+<section class="screen on" id="s-home">
+  <div class="bar">
+    <div class="row" style="gap:0"><svg class="logo" viewBox="0 0 155 64" role="img" aria-label="Ezra"><g class="e"><rect x="2" y="6" width="11" height="52" rx="5.5"/><rect x="2" y="6" width="19" height="11" rx="5.5"/><rect x="2" y="26.5" width="29" height="11" rx="5.5"/><rect x="2" y="47" width="40" height="11" rx="5.5"/></g><circle class="d" cx="30" cy="11.5" r="6.5"/><path class="t" transform="translate(-5 0)" d="M56.5 31.5 H79.5 L56.5 52.5 H79.5 M93.5 52.5 V31.5 M93.5 43 Q93.5 31.5 105 31.5 H109 M144.5 31.5 V52.5 M144.5 42 A10.5 10.5 0 1 1 123.5 42 A10.5 10.5 0 1 1 144.5 42"/></svg><span class="tvtag">לטלוויזיה</span></div>
+    <button class="ib" data-go="settings" aria-label="הגדרות"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+  <h1 id="greet">שלום!</h1>
+  <p class="lead">מה נסדר היום בטלוויזיה? אני אגיד לכם על איזה כפתור בשלט ללחוץ, כל פעם כפתור אחד.</p>
+  <div class="tasks" id="tasks"></div>
+  <div class="free">
+    <p>משהו אחר בטלוויזיה? ספרו לי:</p>
+    <div class="row">
+      <input class="inp" id="freeIn" placeholder="למשל: הצליל בשפה לא נכונה" aria-label="מה תרצו לעשות">
+      <button class="ib mic hidden" id="freeMic" aria-label="דברו"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg></button>
+      <button class="btn sec" id="freeGo">נתחיל</button>
+    </div>
+  </div>
+  <p class="foot">אב טיפוס · התמונות לא נשמרות · אני רק מסביר, אף פעם לא לוחץ במקומכם</p>
+</section>
+
+<!-- ================= GUIDE ================= -->
+<style>
+.gbar h2{font-size:calc(22px*var(--z))}
+.prog{color:var(--muted);font-weight:600;white-space:nowrap}
+.dots{display:flex;gap:6px;margin-top:4px}.dots i{width:28px;height:8px;border-radius:4px;background:var(--sunk)}.dots i.f{background:var(--pri)}
+.grid{display:grid;gap:18px}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}}
+.screenbox{position:relative;background:#0f1820;border-radius:var(--r);overflow:hidden;min-height:220px;display:grid;place-items:center;box-shadow:var(--shadow)}
+.screenbox img{display:block;width:100%;height:auto}
+.screenbox canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.empty{color:#f6efe4;text-align:center;padding:28px 20px}
+.empty svg{width:120px;height:auto;margin-bottom:8px}
+.empty p{margin:0 auto;max-width:30ch;font-size:calc(19px*var(--z))}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:calc(14px*var(--z));color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:22px;height:12px;border-radius:3px;vertical-align:middle;margin-inline-end:6px}
+.card{background:var(--raised);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
+.instr{display:flex;gap:16px;align-items:center}
+.key{width:104px;height:104px;border-radius:26px;background:var(--acc);color:#1e2a33;display:grid;place-items:center;flex:none;box-shadow:0 6px 0 var(--accedge);font-weight:800;font-size:34px}
+.key svg{width:60px;height:60px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.key.wait{background:var(--sunk);box-shadow:none;color:var(--muted)}
+.key.done{background:var(--ok);color:#fff;box-shadow:none}
+.say{font-size:calc(24px*var(--z));font-weight:700;line-height:1.25;margin:0}
+.sub{color:var(--muted);margin:6px 0 0}
+.leadtxt{color:var(--ok);font-weight:700;margin:0 0 2px}
+.leadtxt.warn{color:var(--accedge)}
+.acts{display:grid;gap:10px;margin-top:14px}
+.acts .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.small{font-size:calc(15px*var(--z));color:var(--muted)}
+.qbox{margin-top:14px;border-top:2px dashed var(--line);padding-top:14px}
+.spin{width:48px;height:48px;border:6px solid var(--prisoft);border-top-color:var(--pri);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* remote */
+.remote{display:flex;gap:16px;align-items:center;justify-content:center;margin-top:16px}
+.remote svg{width:min(190px,48vw);height:auto}
+.remote .body{fill:light-dark(#2b343c,#0b1218)}
+.remote .k{fill:light-dark(#46525c,#24323e);stroke:light-dark(#2b343c,#0b1218);stroke-width:3;transition:fill .2s}
+.remote .g{fill:none;stroke:#e9eef2;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.remote .k.lit,.remote.play .k.lit:hover{fill:var(--acc);animation:glow 1.2s ease-in-out infinite}
+@keyframes glow{50%{fill:#ffd27f}}
+.remote.play .k{cursor:pointer}.remote.play .k:hover{fill:var(--pri)}
+.remote .rt{fill:#e9eef2;font:700 11px Rubik,sans-serif;pointer-events:none}
+.rnote{max-width:20ch;color:var(--muted);font-size:calc(15px*var(--z))}
+.sheet{position:fixed;inset:0;background:rgba(15,24,32,.6);display:grid;align-items:end;z-index:9}
+.sheet>div{background:var(--bg);border-radius:28px 28px 0 0;padding:22px max(4vw,16px) calc(22px + env(safe-area-inset-bottom));max-width:720px;width:100%;margin:0 auto;display:grid;gap:10px}
+.opt{display:block;text-align:start;background:var(--raised);border:2px solid var(--line);border-radius:18px;padding:14px 18px;min-height:64px}
+.opt b{display:block}.opt span{color:var(--muted);font-size:calc(15px*var(--z))}
+.donebox{text-align:center;padding:26px 18px;background:var(--oksoft)}
+.donebox h2{color:var(--ok);font-size:calc(34px*var(--z))}
+</style>
+<section class="screen" id="s-guide">
+  <div class="bar gbar">
+    <button class="ib" id="gBack"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>סיום</button>
+    <div style="flex:1"><h2 id="gTitle"></h2><div class="dots" id="gDots"></div></div>
+    <span class="prog" id="gProg"></span>
+  </div>
+  <div class="grid">
+    <div>
+      <div class="screenbox" id="shotBox">
+        <div class="empty" id="shotEmpty">
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="6" y="4" width="108" height="64" rx="6" fill="none" stroke="#f5b556" stroke-width="5"/><path d="M44 80h32M60 68v12" stroke="#f5b556" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="36" r="12" fill="none" stroke="#6fd0c6" stroke-width="5"/></svg>
+          <p>כוונו את הטלפון אל הטלוויזיה, כך שכל המסך ייכנס לתמונה, וצלמו.</p>
+        </div>
+        <div id="shotWrap" class="hidden" style="position:relative;width:100%"><img id="shot" alt="התמונה האחרונה של הטלוויזיה"><canvas id="ov"></canvas></div>
+        <div id="simTv" class="hidden" style="width:100%"></div>
+      </div>
+      <div class="legend" id="legend"><span><i style="background:#f5b556"></i>לשם אנחנו הולכים</span><span><i style="border:3px dashed #fff;background:#0f1820"></i>איפה אתם עכשיו</span></div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="instr">
+          <div class="key wait" id="key"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></div>
+          <div><p class="leadtxt hidden" id="leadTxt"></p><p class="say" id="say">נתחיל בתמונה של הטלוויזיה.</p><p class="sub" id="subtask"></p></div>
+        </div>
+        <div class="qbox hidden" id="qBox">
+          <p style="margin:0 0 8px;font-weight:700" id="qText"></p>
+          <div class="row"><input class="inp" id="qIn" aria-label="התשובה שלכם"><button class="ib mic hidden" id="qMic" aria-label="דברו"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg></button><button class="btn sec" id="qGo">שליחה</button></div>
+        </div>
+        <div class="acts" id="acts">
+          <button class="btn pri wide" id="snap"><svg class="ic" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="snapLbl">צלמו את הטלוויזיה</span></button>
+          <div class="two">
+            <button class="btn q" id="again"><svg class="ic" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>שוב בקול</button>
+            <button class="btn q" id="stuck">נתקעתי</button>
+          </div>
+          <button class="btn q hidden" id="gallery" style="min-height:52px;font-weight:500">או בחרו תמונה מהגלריה</button>
+        </div>
+        <div class="donebox card hidden" id="doneBox"><h2>כל הכבוד!</h2><p id="doneTxt" style="font-size:calc(20px*var(--z));margin:8px 0 16px">עשיתם את זה לבד.</p><button class="btn sec wide" data-go="home">חזרה לדף הבית</button></div>
+      </div>
+      <div class="remote" id="remoteWrap">
+        <svg viewBox="0 0 180 300" id="remote" aria-label="השלט">
+          <rect class="body" x="10" y="4" width="160" height="292" rx="60"/>
+          <circle cx="90" cy="34" r="6" fill="#d9523a"/>
+          <path class="k" id="r-up" d="M41.92 81.92 A68 68 0 0 1 138.08 81.92 L114.04 105.96 A34 34 0 0 0 65.96 105.96 Z"/>
+          <path class="k" id="r-right" d="M138.08 81.92 A68 68 0 0 1 138.08 178.08 L114.04 154.04 A34 34 0 0 0 114.04 105.96 Z"/>
+          <path class="k" id="r-down" d="M138.08 178.08 A68 68 0 0 1 41.92 178.08 L65.96 154.04 A34 34 0 0 0 114.04 154.04 Z"/>
+          <path class="k" id="r-left" d="M41.92 178.08 A68 68 0 0 1 41.92 81.92 L65.96 105.96 A34 34 0 0 0 65.96 154.04 Z"/>
+          <circle class="k" id="r-ok" cx="90" cy="130" r="30"/>
+          <path class="g" d="M80 82l10-10 10 10M146 120l10 10-10 10M80 178l10 10 10-10M34 120l-10 10 10 10"/>
+          <text class="rt" x="90" y="134" text-anchor="middle">OK</text>
+          <circle class="k" id="r-back" cx="50" cy="232" r="20"/>
+          <path class="g" d="M58 236a8 8 0 0 0-8-12h-6M48 219l-5 5 5 5"/>
+          <circle class="k" id="r-home" cx="130" cy="232" r="20"/>
+          <path class="g" d="M121 233l9-8 9 8M124 231v9h12v-9"/>
+        </svg>
+        <p class="rnote" id="rnote">הכפתור שצריך ללחוץ עליו מואר בכתום.</p>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="cam" accept="image/*" capture="environment" class="hidden">
+  <input type="file" id="gal" accept="image/*" class="hidden">
+</section>
+
+<!-- ================= SETTINGS ================= -->
+<style>
+.set{display:grid;gap:14px;max-width:720px}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{min-height:56px;padding:8px 16px;border-radius:14px;border:2px solid var(--line);background:var(--raised);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--pri);color:var(--onpri);border-color:var(--pri)}
+.set h3{margin:0 0 10px;font-size:calc(20px*var(--z))}
+</style>
+<section class="screen" id="s-settings">
+  <div class="bar"><button class="ib" data-go="home"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>חזרה</button><h2>הגדרות</h2><span></span></div>
+  <div class="set">
+    <div class="card"><h3>גודל הכתב</h3><div class="seg" data-set="size"><button data-v="1">רגיל</button><button data-v="1.15">גדול</button><button data-v="1.3">גדול מאוד</button></div></div>
+    <div class="card"><h3>הקראה בקול</h3><div class="seg" data-set="voice"><button data-v="on">פועל</button><button data-v="off">כבוי</button></div>
+      <h3 style="margin-top:14px">מהירות ההקראה</h3><div class="seg" data-set="rate"><button data-v="0.8">לאט</button><button data-v="1">רגיל</button></div>
+      <button class="btn q" id="testVoice" style="margin-top:12px">שמעו איך אני נשמע</button></div>
+    <div class="card"><h3>איזו טלוויזיה יש לכם?</h3><div class="seg" data-set="tv"><button data-v="google">Google TV / Android TV</button><button data-v="samsung">סמסונג</button><button data-v="lg">LG</button><button data-v="box">ממיר (yes, HOT, סלקום, פרטנר)</button><button data-v="unknown">לא יודע/ת</button></div>
+      <p class="small" style="margin:10px 0 0">כך אדע איך נראים התפריטים אצלכם. נשמר רק בטלפון הזה.</p></div>
+    <div class="card"><h3>פרטיות</h3><p class="small" style="margin:0">התמונות לא נשמרות. אף פעם לא אבקש סיסמה, קוד או מספר כרטיס. אם הם מופיעים על המסך, אל תצלמו אותם.</p></div>
+  </div>
+</section>
+
+</div>
+
+<div class="sheet hidden" id="stuckSheet" role="dialog" aria-label="נתקעתי">
+  <div>
+    <h2>נתקעתם? זה קורה לכולם.</h2>
+    <button class="opt" data-st="nochange"><b>לחצתי ולא קרה כלום</b><span>ננסה שוב את אותו כפתור</span></button>
+    <button class="opt" data-st="explain"><b>הסבירו לי במילים אחרות</b><span>מה אנחנו מחפשים ואיפה</span></button>
+    <button class="opt" data-st="photo"><b>הטלוויזיה נראית אחרת עכשיו</b><span>צלמו שוב ואמשיך מכאן</span></button>
+    <button class="opt" data-st="restart"><b>להתחיל מההתחלה</b><span>לאט ובסבלנות</span></button>
+    <button class="btn q" data-st="close">סגירה</button>
+  </div>
+</div>
+
+<script>
+{
+/* ---------- helpers & settings ---------- */
+const $ = id => document.getElementById(id);
+const KEY = 'ezraTv.v1';
+let P = { size: '1', voice: 'on', rate: '0.8', tv: 'unknown' };
+try { Object.assign(P, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const saveP = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
+const applyP = () => {
+  document.documentElement.style.setProperty('--z', P.size);
+  document.querySelectorAll('[data-set]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === P[g.dataset.set]))));
+};
+applyP();
+
+const TV_NAMES = { google: 'Google TV / Android TV', samsung: 'Samsung Smart TV (Tizen)', lg: 'LG Smart TV (webOS)', box: 'Israeli cable/satellite set-top box (yes, HOT, Cellcom TV or Partner TV)', unknown: 'unknown' };
+
+const go = id => {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + id));
+  window.scrollTo(0, 0);
+  if (id !== 'guide') stopSpeech();
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+
+const h = new Date().getHours();
+$('greet').textContent = h < 5 ? 'לילה טוב!' : h < 12 ? 'בוקר טוב!' : h < 17 ? 'צהריים טובים!' : 'ערב טוב!';
+
+/* ---------- voice (app speaks the presses; fixed Hebrew phrases) ---------- */
+let tts = null, dict = null, sample = null, sampleImages = false;
+(async () => { try { tts = await claude.use('tts'); } catch (e) {} })();
+(async () => { try { dict = await claude.use('dictation'); if (dict) document.querySelectorAll('.mic').forEach(m => m.classList.remove('hidden')); } catch (e) {} })();
+(async () => { try { sample = await claude.use('sample'); if (sample && sample.limits) { const l = await sample.limits(); sampleImages = !!(l && l.images); } } catch (e) {} })();
+
+let lastSpoken = '';
+function stopSpeech() { try { tts && tts.stop(); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {} }
+async function speak(text) {
+  lastSpoken = text;
+  if (P.voice !== 'on' || !text) return;
+  stopSpeech();
+  if (tts) { try { await tts.speak(text, { rate: +P.rate, language: 'he' }); return; } catch (e) { if (e && e.code === 'viewer_stopped') return; } }
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'he-IL'; u.rate = +P.rate;
+    const v = speechSynthesis.getVoices().find(v => /^he|iw/i.test(v.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+/* dictation into an input */
+function wireMic(btn, input) {
+  let on = false;
+  btn.addEventListener('click', () => {
+    if (!dict) return;
+    if (on) { dict.stop().catch(() => {}); return; }
+    stopSpeech();
+    const base = input.value ? input.value + ' ' : '';
+    let fin = '';
+    dict.onPartial(({ text }) => { input.value = base + fin + text; });
+    dict.onFinal(({ text }) => { fin += text + ' '; input.value = base + fin; });
+    dict.onState(({ state }) => { on = state === 'listening'; btn.classList.toggle('on', on); });
+    dict.start().catch(() => { btn.classList.add('hidden'); });
+  });
+}
+wireMic($('freeMic'), $('freeIn'));
+wireMic($('qMic'), $('qIn'));
+
+/* ---------- presses ---------- */
+const PRESS = {
+  up:    { he: 'לחצו על החץ למעלה.', svg: '<path d="M12 19V5M5 12l7-7 7 7"/>' },
+  down:  { he: 'לחצו על החץ למטה.', svg: '<path d="M12 5v14M5 12l7 7 7-7"/>' },
+  left:  { he: 'לחצו על החץ שמאלה.', svg: '<path d="M19 12H5M12 5l-7 7 7 7"/>' },
+  right: { he: 'לחצו על החץ ימינה.', svg: '<path d="M5 12h14M12 5l7 7-7 7"/>' },
+  ok:    { he: 'לחצו על אישור, הכפתור העגול באמצע.', txt: 'OK' },
+  back:  { he: 'לחצו על חזרה, החץ המעוגל.', svg: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>' },
+  home:  { he: 'לחצו על הבית, הכפתור עם הבית הקטן.', svg: '<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/>' }
+};
+const LEAD = { moved_as_expected: 'יפה.', new_screen: 'יפה.', did_not_move: 'עוד לא השתנה כלום. ננסה שוב.', moved_wrong_way: 'אין בעיה.' };
+const RKEYS = { up: ['r-up'], down: ['r-down'], left: ['r-left'], right: ['r-right'], ok: ['r-ok'], back: ['r-back'], home: ['r-home'] };
+function lightRemote(press) {
+  document.querySelectorAll('#remote .k').forEach(k => k.classList.remove('lit'));
+  (RKEYS[press] || []).forEach(id => $(id).classList.add('lit'));
+}
+function idToPress(id) { return id.replace('r-', ''); }
+
+/* ---------- instruction UI ---------- */
+let step = 0, total = 0;
+function setDots(n, t) {
+  step = n || 0; total = t || 0;
+  const d = $('gDots'); d.textContent = '';
+  for (let i = 1; i <= Math.min(total, 8); i++) { const e = document.createElement('i'); if (i <= step) e.className = 'f'; d.appendChild(e); }
+  $('gProg').textContent = total ? `חלק ${Math.min(step, total)} מתוך ${total}` : '';
+}
+function showKey(press, state) {
+  const k = $('key');
+  k.className = 'key' + (state ? ' ' + state : '');
+  if (state === 'wait') { k.innerHTML = '<div class="spin"></div>'; return; }
+  if (state === 'done') { k.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>'; return; }
+  const p = PRESS[press];
+  if (!p) { k.className = 'key wait'; k.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>'; return; }
+  k.innerHTML = p.svg ? `<svg viewBox="0 0 24 24">${p.svg}</svg>` : p.txt;
+}
+function instruct({ press, lead, leadWarn, text, sub, extra }) {
+  const lt = $('leadTxt');
+  lt.classList.toggle('hidden', !lead); lt.textContent = lead || ''; lt.classList.toggle('warn', !!leadWarn);
+  const line = text || (PRESS[press] ? PRESS[press].he : '');
+  $('say').textContent = line;
+  $('subtask').textContent = sub || '';
+  showKey(press);
+  lightRemote(press);
+  speak([lead, line, extra].filter(Boolean).join(' '));
+}
+function waiting(text) {
+  $('leadTxt').classList.add('hidden');
+  $('say').textContent = text; $('subtask').textContent = '';
+  showKey(null, 'wait'); lightRemote(null);
+}
+function finish(text) {
+  stopSpeech();
+  $('acts').classList.add('hidden'); $('qBox').classList.add('hidden');
+  $('doneBox').classList.remove('hidden');
+  $('doneTxt').textContent = text || 'עשיתם את זה לבד.';
+  showKey(null, 'done'); lightRemote(null);
+  $('say').textContent = 'סיימנו!'; $('subtask').textContent = ''; $('leadTxt').classList.add('hidden');
+  if (total) setDots(total, total);
+  speak('כל הכבוד! ' + (text || 'עשיתם את זה לבד.'));
+}
+
+/* ---------- tasks ---------- */
+const ICON = {
+  lang: '<path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-7 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/>',
+  cc: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>',
+  off: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M4 4l16 16"/>',
+  audio: '<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/>',
+  big: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  yt: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
+  play: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8 4 2.5-4 2.5z"/>'
+};
+const TASKS = [
+  { id: 'demo', star: 1, ic: 'play', t: 'תרגול: סבא גנוב', s: 'הנכד שינה לסבא את השפה לרוסית. מתרגלים על טלוויזיה מדומה, בלי מצלמה' },
+  { id: 'lang', ic: 'lang', t: 'התפריט בשפה זרה', s: 'מחזירים את השפה לעברית', goal: "The app's menus are now in a foreign language (for example Russian). Change the app's display/menu language back to Hebrew." },
+  { id: 'subs', ic: 'cc', t: 'כתוביות בעברית', s: 'בנטפליקס או בכל אפליקציה אחרת', goal: 'Turn on Hebrew subtitles in the streaming app (for example Netflix, Disney+, Prime Video, yes+ or HOT).' },
+  { id: 'subsoff', ic: 'off', t: 'להעלים כתוביות', s: 'כשיש כתוביות שלא צריך', goal: 'Turn subtitles off in the streaming app that is open.' },
+  { id: 'audio', ic: 'audio', t: 'הדיבור בשפה לא נכונה', s: 'מחליפים את שפת השמע', goal: 'Change the spoken audio (dubbing) language of the show to the original language or to Hebrew.' },
+  { id: 'big', ic: 'big', t: 'כתוביות גדולות יותר', s: 'כשקשה לקרוא אותן', goal: 'Make the subtitles bigger (subtitle size / appearance settings).' },
+  { id: 'yt', ic: 'yt', t: 'כתוביות ביוטיוב', s: 'מפעילים CC בסרטון', goal: 'Turn on subtitles (CC) in the YouTube TV app for the video that is playing.' }
+];
+$('tasks').innerHTML = TASKS.map(t => `<button class="task${t.star ? ' star' : ''}" data-task="${t.id}"><span class="ti"><svg class="ic" viewBox="0 0 24 24">${ICON[t.ic]}</svg></span><span><b>${t.t}</b><span>${t.s}</span></span></button>`).join('');
+$('tasks').addEventListener('click', e => {
+  const b = e.target.closest('[data-task]'); if (!b) return;
+  const t = TASKS.find(x => x.id === b.dataset.task);
+  if (t.id === 'demo') startSim(); else startReal(t.t, t.goal);
+});
+$('freeGo').addEventListener('click', () => {
+  const v = $('freeIn').value.trim();
+  if (!v) { $('freeIn').focus(); return; }
+  startReal(v, 'The user said in Hebrew: "' + v + '". Do what they asked on the TV.');
+});
+$('freeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('freeGo').click(); });
+
+/* ---------- NavTracker: the app counts presses, not the model ---------- */
+const ARROWS = ['up', 'down', 'left', 'right'];
+const MOVE = { down: [-1, 0], up: [1, 0], right: [0, -1], left: [0, 1] };
+function box(b) { if (!Array.isArray(b) || b.length !== 4) return null; const v = b.map(Number); if (v.some(isNaN) || v[3] <= v[1] || v[2] <= v[0]) return null; return v; }
+function measure(s) {
+  const f = box(s.focus_bbox_norm), t = box(s.target_bbox_norm); if (!f || !t) return null;
+  const fh = f[2] - f[0], fw = f[3] - f[1];
+  const dy = (t[0] + t[2]) / 2 - (f[0] + f[2]) / 2, dx = (t[1] + t[3]) / 2 - (f[1] + f[3]) / 2;
+  return [Math.round(dy / (fh * 1.1)), Math.round(dx / (fw * 1.1))];
+}
+function dirs(r, c) { const d = {}; if (r) d[r > 0 ? 'down' : 'up'] = Math.abs(r); if (c) d[c > 0 ? 'right' : 'left'] = Math.abs(c); return d; }
+class NavTracker {
+  constructor() { this.target = null; this.remaining = null; this.last = null; this.acted = false; this.event = null; }
+  mark(ev) { this.acted = true; this.event = ev; }
+  reset() { this.target = null; this.remaining = null; this.last = null; }
+  check(s) {
+    const press = String(s.next_press || 'none').toLowerCase();
+    let result = s.previous_press_result;
+    if (s.target_type === 'none' && MOVE[this.last] && this.remaining && this.acted) {
+      const [my, mx] = MOVE[this.last];
+      if (this.remaining[0] + my === 0 && this.remaining[1] + mx === 0) { this.acted = false; this.remaining = [0, 0]; this.last = 'ok'; return { press: 'ok', result: 'moved_as_expected', fixed: true }; }
+    }
+    if (s.target_type !== 'tv_ui_element' || ![...ARROWS, 'ok', 'none'].includes(press)) { this.reset(); this.acted = false; return { press, result }; }
+    const target = String(s.target_label || '').trim().toLowerCase();
+    if (this.acted && this.event === 'no_change' && result === 'moved_as_expected') result = 'did_not_move';
+    const same = target === this.target && this.remaining;
+    const acted = this.acted; this.acted = false;
+    let src;
+    if (same && !acted) src = 'count';
+    else if (same && MOVE[this.last] && result === 'moved_as_expected') { const [my, mx] = MOVE[this.last]; this.remaining = [this.remaining[0] + my, this.remaining[1] + mx]; src = 'count'; }
+    else if (same && result === 'did_not_move') src = 'count';
+    else { this.target = target; this.remaining = measure(s); src = 'measured'; }
+    if (!this.remaining || (press === 'none' && src === 'measured')) { this.last = press; return { press, result }; }
+    const need = dirs(this.remaining[0], this.remaining[1]);
+    let want;
+    if (!Object.keys(need).length) want = 'ok';
+    else if (result === 'did_not_move' && need[this.last]) want = this.last;
+    else if (need[press]) want = press;
+    else want = Object.keys(need).sort((a, b) => need[b] - need[a])[0];
+    this.last = want;
+    return { press: want, result, fixed: want !== press };
+  }
+}
+
+/* ---------- photos ---------- */
+const TW = 64, TH = 36;
+function loadImg(file) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => res({ i, u }); i.onerror = () => rej(new Error('img')); i.src = u; });
+}
+function thumb(img) {
+  const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, TW, TH);
+  const p = x.getImageData(0, 0, TW, TH).data, g = new Float32Array(TW * TH); let m = 0;
+  for (let k = 0; k < g.length; k++) { g[k] = .299 * p[k * 4] + .587 * p[k * 4 + 1] + .114 * p[k * 4 + 2]; m += g[k]; }
+  m /= g.length; for (let k = 0; k < g.length; k++) g[k] -= m;
+  return g;
+}
+function diffFrac(a, b) {
+  const S = 3, T = 28; let best = 1;
+  for (let sy = -S; sy <= S; sy++) for (let sx = -S; sx <= S; sx++) {
+    let ch = 0, n = 0;
+    for (let y = S; y < TH - S; y++) for (let x = S; x < TW - S; x++) { if (Math.abs(a[y * TW + x] - b[(y + sy) * TW + x + sx]) > T) ch++; n++; }
+    best = Math.min(best, ch / n);
+  }
+  return best;
+}
+function toBlob(img) {
+  const s = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .82));
+}
+function drawBoxes(s) {
+  const cv = $('ov'), img = $('shot');
+  const d = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d;
+  const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+  if (!s || $('shotWrap').classList.contains('hidden') || s.target_type === 'none') return;
+  const R = b => { const v = box(b); return v && { x: v[1] / 1000 * cv.width, y: v[0] / 1000 * cv.height, w: (v[3] - v[1]) / 1000 * cv.width, h: (v[2] - v[0]) / 1000 * cv.height }; };
+  const f = R(s.focus_bbox_norm), t = R(s.target_bbox_norm);
+  if (f) { x.save(); x.setLineDash([10 * d, 8 * d]); x.lineWidth = 4 * d; x.strokeStyle = '#fff'; x.strokeRect(f.x, f.y, f.w, f.h); x.restore(); }
+  if (t) { x.lineWidth = 9 * d; x.strokeStyle = '#000'; x.strokeRect(t.x, t.y, t.w, t.h); x.lineWidth = 5 * d; x.strokeStyle = '#f5b556'; x.strokeRect(t.x, t.y, t.w, t.h); }
+}
+window.addEventListener('resize', () => drawBoxes(G.step));
+
+/* ---------- real guidance session ---------- */
+const G = { title: '', goal: '', tracker: null, hist: [], answers: [], blob: null, thumb: null, step: null, told: null, busy: false, n: 0, url: null };
+function resetGuideUI(title) {
+  $('gTitle').textContent = title;
+  $('acts').classList.remove('hidden'); $('doneBox').classList.add('hidden'); $('qBox').classList.add('hidden');
+  $('shotEmpty').classList.remove('hidden'); $('shotWrap').classList.add('hidden'); $('simTv').classList.add('hidden');
+  $('legend').classList.add('hidden'); drawBoxes(null);
+  $('remoteWrap').classList.remove('play');
+  setDots(0, 0);
+}
+function startReal(title, goal) {
+  SIM.on = false;
+  Object.assign(G, { title, goal, tracker: new NavTracker(), hist: [], answers: [], blob: null, thumb: null, step: null, told: null, busy: false, n: 0 });
+  resetGuideUI(title);
+  $('snap').classList.remove('hidden'); $('gallery').classList.remove('hidden'); $('again').parentElement.classList.remove('hidden');
+  $('snapLbl').textContent = 'צלמו את הטלוויזיה';
+  $('rnote').textContent = 'הכפתור שצריך ללחוץ עליו יואר בכתום.';
+  go('guide');
+  instruct({ text: 'כוונו את הטלפון אל הטלוויזיה וצלמו.', sub: 'כל המסך צריך להיכנס לתמונה. לא צריך שהתמונה תהיה מושלמת.' });
+  showKey(null);
+}
+$('snap').addEventListener('click', () => { if (SIM.on) return; stopSpeech(); $('cam').value = ''; $('cam').click(); });
+$('gallery').addEventListener('click', () => { stopSpeech(); $('gal').value = ''; $('gal').click(); });
+$('cam').addEventListener('change', e => e.target.files[0] && onPhoto(e.target.files[0]));
+$('gal').addEventListener('change', e => e.target.files[0] && onPhoto(e.target.files[0]));
+
+async function onPhoto(file) {
+  if (G.busy) return;
+  let im;
+  try { im = await loadImg(file); } catch (e) { instruct({ text: 'לא הצלחתי לפתוח את התמונה. נסו לצלם שוב.' }); return; }
+  if (G.url) URL.revokeObjectURL(G.url);
+  G.url = im.u;
+  const img = $('shot'); img.onload = () => drawBoxes(G.step); img.src = im.u; $('shotWrap').classList.remove('hidden'); $('shotEmpty').classList.add('hidden');
+  const th = thumb(im.i);
+  let event = 'photo';
+  if (G.thumb && G.told && ARROWS.concat('ok').includes(G.told)) { const d = diffFrac(th, G.thumb); if (d < 0.004) event = 'no_change'; }
+  G.thumb = th;
+  G.blob = await toBlob(im.i);
+  if (G.told) G.tracker.mark(event);
+  G.event = event;
+  drawBoxes(null);
+  await think();
+}
+
+function prompt(extraNote) {
+  const hist = G.hist.slice(-6).map((h, i) => `${i + 1}. subtask "${h.subtask}", highlighted "${h.focus}", target "${h.target}", app told the user to press: ${h.press}`).join('\n') || '(none yet — this is the first photo)';
+  return `You are Ezra, a calm, patient helper for an older adult in Israel who wants to change a setting in an app on their TV using the TV remote. You see ONE photo of the TV, taken with their phone just now. You do not see live video.
+
+USER GOAL: ${G.goal}
+TV TYPE (from the user's settings): ${TV_NAMES[P.tv] || 'unknown'}
+STEPS SO FAR (oldest first):
+${hist}
+${G.told ? `Since the last photo the app told the user to press "${G.told}", and the user then took this new photo.` : ''}
+${G.event === 'no_change' ? 'A pixel comparison says this photo looks almost the same as the previous one: the press probably did not register.' : ''}
+${G.answers.length ? 'The user answered your questions: ' + G.answers.map(a => '"' + a + '"').join('; ') : ''}
+${extraNote || ''}
+
+THE MOST IMPORTANT RULE: ONE PRESS AT A TIME. You give exactly ONE button press, then the user presses it and takes a new photo. Never plan a route. One arrow moves the highlight by ONE item.
+HOW TO DECIDE:
+1. Break the goal into small subtasks, each reaching ONE item on the current screen (e.g. "reach the settings gear", "open it", "reach Language"). Work on one at a time.
+2. Find the highlighted item (brighter, bigger, outlined or framed). If you cannot tell which item is highlighted, set next_press "none" and ask the user (in "say") to press any arrow once and take a photo, so you can see what moves.
+3. Find the target item of the subtask and choose the ONE arrow that moves the highlight one step closer. If the highlight is already on the target, the press is "ok". To leave a wrong screen, use "back". "home" only if truly lost.
+4. Judge previous_press_result from THIS photo compared to the steps so far. Never assume the last press worked.
+5. When the goal is done, set target_type "none", next_press "none" and say so warmly in "say".
+6. If the TV is not visible, blurry, or the photo is not of a TV, set tv_visible false and next_press "none" and kindly say in "say" how to retake it.
+7. If the goal is unclear or you need to know something (e.g. which app is open is ambiguous and matters), ask ONE short question in "question" and set next_press "none".
+8. Menus may be in a language the user cannot read (Russian, English, Arabic…). Read them yourself and translate in target_he. Typical places: Netflix → profile icon / Manage profiles → Language, or during playback press down/OK → speech-bubble "Audio & Subtitles". YouTube → while playing press OK, then the CC or gear icon. Google TV system language → gear top right → System → Language. Samsung → Home → Settings → General → System Manager → Language. LG → gear → All Settings → General → Language. Set-top boxes: often a "settings"/"הגדרות" item in the main menu. These are hints; always trust what you see.
+Never ask for or read out passwords, PIN codes or card numbers.
+
+Bounding boxes are [ymin, xmin, ymax, xmax], each 0-1000 relative to THIS photo. Use [] if not visible.
+Reply with ONLY a JSON object, no other text:
+{"detected_platform": string, "tv_visible": boolean, "subtask": string (Hebrew, short, plain words, e.g. "מגיעים לגלגל השיניים של ההגדרות"), "subtask_number": integer, "total_subtasks": integer, "previous_press_result": "first_step"|"moved_as_expected"|"did_not_move"|"moved_wrong_way"|"new_screen", "target_type": "tv_ui_element"|"remote_button"|"none", "target_label": string (exactly as written on screen), "target_he": string (Hebrew: what the target is, e.g. "השורה Язык, שזה 'שפה' ברוסית"), "focus_label": string, "focus_bbox_norm": [int,int,int,int] or [], "target_bbox_norm": [int,int,int,int] or [], "target_direction": string (Hebrew: where the target is relative to the highlight, e.g. "למטה ומשמאל"), "next_press": "up"|"down"|"left"|"right"|"ok"|"back"|"home"|"none", "say": string (Hebrew, at most 2 short warm sentences, ONLY for when next_press is "none": done / retake photo / press any arrow; otherwise ""), "question": string (Hebrew question or "")}`;
+}
+
+async function askModel(extraNote) {
+  if (!sample) { try { sample = await claude.use('sample'); if (sample && sample.limits) { const l = await sample.limits(); sampleImages = !!(l && l.images); } } catch (e) {} }
+  if (!sample) throw { code: 'unavailable' };
+  const opts = { modelTier: 'default', cache: false };
+  if (sampleImages && G.blob) opts.images = [G.blob];
+  else throw { code: 'no_images' };
+  const p = prompt(extraNote);
+  try { const v = await sample.json(p, opts); if (v && typeof v === 'object') return v; } catch (e) { if (e && ['not_granted', 'rate_limited'].includes(e.code)) throw e; }
+  const r = await sample(p, opts);
+  const m = String(r.text || '').match(/\{[\s\S]*\}/);
+  if (!m) throw { code: 'bad' };
+  return JSON.parse(m[0]);
+}
+
+async function think(extraNote) {
+  G.busy = true;
+  waiting('רגע, אני מסתכל על הטלוויזיה…');
+  $('snap').disabled = true;
+  let s;
+  try { s = await askModel(extraNote); }
+  catch (e) {
+    G.busy = false; $('snap').disabled = false;
+    const msg = e && e.code === 'not_granted' ? 'לא ניתן אישור להפעיל את העוזר. אפשר לנסות את התרגול בטלוויזיה המדומה.'
+      : e && e.code === 'rate_limited' ? 'יותר מדי בקשות ברגע זה. חכו דקה ונסו לצלם שוב.'
+      : e && (e.code === 'unavailable' || e.code === 'no_images') ? 'העוזר לא זמין כאן. כדי שאוכל לראות את הטלוויזיה, פתחו את האפליקציה ב-Claude. בינתיים אפשר לנסות את התרגול.'
+      : 'משהו השתבש בדרך. זה בסדר, נסו לצלם שוב.';
+    instruct({ text: msg }); showKey(null);
+    return;
+  }
+  G.busy = false; $('snap').disabled = false;
+  G.step = s; G.n++;
+  setDots(s.subtask_number || 1, Math.max(s.total_subtasks || 0, s.subtask_number || 1));
+  $('legend').classList.remove('hidden');
+  drawBoxes(s);
+  if (s.question) {
+    $('qBox').classList.remove('hidden'); $('qText').textContent = s.question; $('qIn').value = '';
+    instruct({ text: s.question, sub: s.subtask }); showKey(null);
+    G.told = null; return;
+  }
+  $('qBox').classList.add('hidden');
+  const c = G.tracker.check(s);
+  const press = c.press;
+  if (s.target_type === 'none' && press === 'none') { finish(s.say || 'עשיתם את זה לבד.'); return; }
+  if (!PRESS[press]) {
+    instruct({ text: s.say || (s.tv_visible === false ? 'אני לא רואה טוב את הטלוויזיה. צלמו שוב, כך שכל המסך ייכנס לתמונה.' : 'צלמו שוב את המסך.'), sub: s.subtask });
+    showKey(null); G.told = null; $('snapLbl').textContent = 'צלמו שוב'; return;
+  }
+  const lead = G.told ? LEAD[c.result] : '';
+  const where = s.target_he ? `מחפשים: ${s.target_he}` : s.subtask;
+  instruct({ press, lead, leadWarn: c.result === 'did_not_move' || c.result === 'moved_wrong_way', sub: [s.subtask, where !== s.subtask ? where : ''].filter(Boolean).join(' · '), extra: G.n <= 2 ? 'אחרי שתלחצו, צלמו שוב את המסך.' : '' });
+  G.hist.push({ subtask: s.subtask, focus: s.focus_label, target: s.target_label, press });
+  G.told = press;
+  $('snapLbl').textContent = 'לחצתי. צלמו שוב';
+}
+
+$('qGo').addEventListener('click', () => {
+  const v = $('qIn').value.trim(); if (!v) { $('qIn').focus(); return; }
+  G.answers.push(v); $('qBox').classList.add('hidden'); think();
+});
+$('qIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('qGo').click(); });
+$('again').addEventListener('click', () => { if (SIM.on) simSay(true); else speak(lastSpoken || $('say').textContent); });
+$('gBack').addEventListener('click', () => { SIM.on = false; go('home'); });
+
+/* stuck sheet */
+$('stuck').addEventListener('click', () => $('stuckSheet').classList.remove('hidden'));
+$('stuckSheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-st]'); if (!b && e.target !== $('stuckSheet')) return;
+  $('stuckSheet').classList.add('hidden');
+  const st = b ? b.dataset.st : 'close';
+  if (SIM.on) { if (st === 'restart') startSim(); else if (st === 'explain' || st === 'nochange') simSay(true, st); return; }
+  if (st === 'nochange' && G.told) {
+    G.tracker.mark('no_change');
+    instruct({ press: G.told, lead: 'ננסה שוב.', leadWarn: true, sub: 'כוונו את השלט ישר אל הטלוויזיה ולחצו קצת יותר חזק.' });
+  } else if (st === 'explain' && G.step) {
+    const s = G.step;
+    const t = [s.target_he && `אנחנו מחפשים את ${s.target_he}.`, s.target_direction && `זה נמצא ${s.target_direction} ממה שמסומן עכשיו.`, s.focus_label && `עכשיו מסומן: ${s.focus_label}.`].filter(Boolean).join(' ');
+    $('subtask').textContent = t; speak(t + ' ' + (PRESS[G.told] ? PRESS[G.told].he : ''));
+  } else if (st === 'photo') { $('cam').value = ''; $('cam').click(); }
+  else if (st === 'restart') { G.tracker = new NavTracker(); G.hist = []; G.told = null; G.thumb = null; startReal(G.title, G.goal); }
+});
+
+/* ---------- practice TV ("Saba Ganuv"): a fake streaming app in Russian ---------- */
+const SIM = { on: false };
+const TXT = {
+  ru: { top: ['Поиск', 'Главная', 'Фильмы', 'Сериалы', '⚙'], tiles: [['Тихий берег', 'Дорога домой', 'Зимний сад', 'Старый двор'], ['Море зовёт', 'Последний поезд', 'Сад бабушки', 'Друзья']], row1: 'Продолжить просмотр', row2: 'Популярное', set: ['Профиль', 'Язык', 'Субтитры', 'Звук', 'Помощь'], setT: 'Настройки', langT: 'Язык', playing: 'Сейчас играет' },
+  he: { top: ['חיפוש', 'בית', 'סרטים', 'סדרות', '⚙'], set: ['פרופיל', 'שפה', 'כתוביות', 'צליל', 'עזרה'], setT: 'הגדרות', langT: 'שפה' }
+};
+const LANGS = ['Русский', 'English', 'العربية', 'עברית'];
+const TILE_C = ['#2f6f73', '#8a4b2a', '#3d4f7c', '#6b5a2e', '#1f5c47', '#7a3346', '#4d6b2f', '#5b3c78'];
+function startSim() {
+  SIM.on = true;
+  Object.assign(SIM, { screen: 'home', f: [1, 0], lang: 'ru', presses: 0, lastWant: null, lastDist: null });
+  resetGuideUI('תרגול: סבא גנוב');
+  $('shotEmpty').classList.add('hidden'); $('simTv').classList.remove('hidden'); $('legend').classList.remove('hidden');
+  $('snap').classList.add('hidden'); $('gallery').classList.add('hidden');
+  $('remoteWrap').classList.add('play');
+  $('rnote').textContent = 'זה השלט. לחצו עליו כמו על שלט אמיתי.';
+  go('guide');
+  renderSim(); simSay(false, 'start');
+}
+function simWant() {
+  const s = SIM;
+  if (s.lang === 'he') return { press: 'none', n: 3 };
+  if (s.screen === 'player') return { press: 'back', n: 1, sub: 'יצאנו לסרט בטעות. חוזרים אחורה', tgt: null };
+  if (s.screen === 'home') {
+    const [r, c] = s.f;
+    return { press: r !== 0 ? 'up' : c < 4 ? 'right' : 'ok', n: 1, sub: 'מגיעים לגלגל השיניים ⚙ — ההגדרות', dist: Math.abs(r) + Math.abs(4 - c), tgt: 'gear' };
+  }
+  if (s.screen === 'settings') return { press: s.f < 1 ? 'down' : s.f > 1 ? 'up' : 'ok', n: 2, sub: 'בוחרים את השורה «Язык» — שזה «שפה» ברוסית', dist: Math.abs(s.f - 1), tgt: 'set1' };
+  return { press: s.f < 3 ? 'down' : s.f > 3 ? 'up' : 'ok', n: 3, sub: 'בוחרים «עברית»', dist: Math.abs(s.f - 3), tgt: 'lang3' };
+}
+function simSay(repeat, why) {
+  const w = simWant();
+  setDots(w.n, 3);
+  if (w.press === 'none') { finish('התפריט חזר לעברית. סבא יכול לראות טלוויזיה בשקט.'); return; }
+  let lead = '', warn = false;
+  if (why === 'start') lead = '';
+  else if (why === 'good') lead = 'יפה.';
+  else if (why === 'wrong') { lead = 'אין בעיה, ננסה מכאן.'; warn = true; }
+  else if (why === 'explain') { const t = `אנחנו מחפשים: ${w.sub}. הוא מסומן במסגרת כתומה על המסך.`; $('subtask').textContent = t; speak(t + ' ' + PRESS[w.press].he); return; }
+  if (repeat) { speak(lastSpoken); return; }
+  instruct({ press: w.press, lead, leadWarn: warn, sub: w.sub, extra: why === 'start' ? 'לחצו על הכפתור המואר בשלט שמתחת.' : '' });
+}
+function renderSim() {
+  const s = SIM, L = TXT[s.lang === 'he' ? 'he' : 'ru'], w = simWant(), he = s.lang === 'he';
+  const tgt = w.tgt;
+  const F = (cond) => cond ? ' f' : '';
+  let html = `<style>
+.tv{aspect-ratio:16/9;width:100%;background:radial-gradient(120% 90% at 20% 0,#1f3340,#0b1218);color:#e9eef2;font:clamp(9px,1.9vw,15px)/1.3 Rubik,system-ui,sans-serif;padding:4% 4.5%;display:flex;flex-direction:column;gap:3.5%;position:relative}
+.tv .brand{position:absolute;top:4%;inset-inline-start:4.5%;font-weight:800;letter-spacing:.02em;color:#f5b556}
+.tv .top{display:flex;justify-content:flex-end;gap:2.4%;align-items:center}
+.tv .it{padding:.35em .8em;border-radius:.5em;border:2px solid transparent;transition:transform .15s}
+.tv .f{background:#fff;color:#0b1218;transform:scale(1.08);box-shadow:0 0 0 3px #fff}
+.tv .tg{outline:3px dashed #f5b556;outline-offset:4px}
+.tv h4{margin:0;font-weight:600;opacity:.8;font-size:1em}
+.tv .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:2.5%}
+.tv .tile{aspect-ratio:16/9;border-radius:.6em;display:flex;align-items:end;padding:.4em .6em;font-weight:700;border:3px solid transparent;transition:transform .15s}
+.tv .tile.f{border-color:#fff;transform:scale(1.07);color:#fff;background-blend-mode:normal}
+.tv .list{display:grid;gap:.45em;width:min(60%,420px);margin-inline:auto}
+.tv .list .it{padding:.6em 1em;background:#ffffff14}
+.tv .ttl{font-size:1.6em;font-weight:800;text-align:center;margin:0}
+.tv .play{flex:1;display:grid;place-items:center;text-align:center;background:linear-gradient(160deg,#2f6f73,#0b1218);border-radius:.6em}
+</style><div class="tv" dir="${he ? 'rtl' : 'ltr'}">`;
+  if (s.screen === 'home') {
+    html += `<div class="brand" dir="ltr">КиноВолна</div><div class="top" dir="ltr">${L.top.map((t, i) => `<span class="it${F(s.f[0] === 0 && s.f[1] === i)}${tgt === 'gear' && i === 4 ? ' tg' : ''}">${t}</span>`).join('')}</div>`;
+    [1, 2].forEach(r => {
+      html += `<h4>${r === 1 ? TXT.ru.row1 : TXT.ru.row2}</h4><div class="tiles">${TXT.ru.tiles[r - 1].map((t, c) => `<div class="tile${F(s.f[0] === r && s.f[1] === c)}" style="background:linear-gradient(150deg,${TILE_C[(r - 1) * 4 + c]},#0b1218)">${t}</div>`).join('')}</div>`;
+    });
+  } else if (s.screen === 'settings') {
+    html += `<p class="ttl">${L.setT}</p><div class="list">${L.set.map((t, i) => `<span class="it${F(s.f === i)}${tgt === 'set1' && i === 1 ? ' tg' : ''}">${t}</span>`).join('')}</div>`;
+  } else if (s.screen === 'lang') {
+    html += `<p class="ttl">${L.langT}</p><div class="list">${LANGS.map((t, i) => `<span class="it${F(s.f === i)}${tgt === 'lang3' && i === 3 ? ' tg' : ''}">${t}${(s.lang === 'he' ? 3 : 0) === i ? ' ✓' : ''}</span>`).join('')}</div>`;
+  } else {
+    const [r, c] = s.pf || [1, 0];
+    html += `<div class="play"><div><div style="opacity:.7">${TXT.ru.playing}</div><div style="font-size:2em;font-weight:800">${TXT.ru.tiles[r - 1][c]}</div><div style="opacity:.7">▶ 00:12 / 1:34:00</div></div></div>`;
+  }
+  $('simTv').innerHTML = html + '</div>';
+}
+function simPress(p) {
+  const s = SIM, before = simWant();
+  s.presses++;
+  if (p === 'home') { s.screen = 'home'; s.f = [1, 0]; }
+  else if (s.screen === 'home') {
+    let [r, c] = s.f;
+    if (p === 'up') r = Math.max(0, r - 1); else if (p === 'down') r = Math.min(2, r + 1);
+    else if (p === 'left') c = Math.max(0, c - 1); else if (p === 'right') c = c + 1;
+    c = Math.min(c, r === 0 ? 4 : 3);
+    if (p === 'ok') { if (r === 0 && c === 4) { s.screen = 'settings'; s.f = 0; } else if (r > 0) { s.screen = 'player'; s.pf = [r, c]; } }
+    else s.f = [r, c];
+  } else if (s.screen === 'settings') {
+    if (p === 'up') s.f = Math.max(0, s.f - 1); else if (p === 'down') s.f = Math.min(4, s.f + 1);
+    else if (p === 'back') { s.screen = 'home'; s.f = [0, 4]; }
+    else if (p === 'ok' && s.f === 1) { s.screen = 'lang'; s.f = 0; }
+  } else if (s.screen === 'lang') {
+    if (p === 'up') s.f = Math.max(0, s.f - 1); else if (p === 'down') s.f = Math.min(3, s.f + 1);
+    else if (p === 'back') { s.screen = 'settings'; s.f = 1; }
+    else if (p === 'ok' && s.f === 3) s.lang = 'he';
+  } else if (s.screen === 'player') { if (p === 'back' || p === 'ok') { s.screen = 'home'; s.f = s.pf; } }
+  renderSim();
+  waiting('רגע, אני מסתכל על המסך…');
+  setTimeout(() => simSay(false, p === before.press ? 'good' : 'wrong'), 650);
+}
+document.getElementById('remote').addEventListener('click', e => {
+  const k = e.target.closest('.k'); if (!k || !SIM.on || $('acts').classList.contains('hidden')) return;
+  simPress(idToPress(k.id));
+});
+
+/* ---------- settings ---------- */
+document.querySelectorAll('[data-set]').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  P[g.dataset.set] = b.dataset.v; saveP(); applyP();
+}));
+$('testVoice').addEventListener('click', () => { const v = P.voice; P.voice = 'on'; speak('שלום! אני עזרא. ככה אני נשמע.'); P.voice = v; });
+}
+</script>
+</body>
+</html>
