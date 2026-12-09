@@ -123,6 +123,13 @@ async def ai_check():
     """Open /api/ai-check in a browser to see whether the Gemini key and model work."""
     try:
         r = await ai(AiRequest(messages=[Msg(role="user", content='Reply with the JSON {"ok": true}')]))
-        return {"ok": True, "answer": r}
+        result = {"ok": True, "answer": r}
     except HTTPException as exc:
-        return {"ok": False, "status": exc.status_code, "error": exc.detail}
+        result = {"ok": False, "status": exc.status_code, "error": exc.detail}
+    try:
+        from gemini_session import live_models
+        result["live_models"] = await live_models(client())
+        result["live_model_setting"] = os.environ.get("GEMINI_LIVE_MODEL", "")
+    except Exception as exc:
+        result["live_models_error"] = str(exc)[:300]
+    return result

@@ -23,6 +23,7 @@ Server -> browser
 """
 import asyncio
 import json
+import re
 import logging
 import os
 import time
@@ -74,6 +75,41 @@ def build_config() -> types.LiveConnectConfig:
     )
 
 
+_live_models_cache = None
+
+
+async def live_models(client) -> list:
+    """Model names this key may use with the Live API (bidiGenerateContent), best first."""
+    global _live_models_cache
+    if _live_models_cache is None:
+        names = []
+        try:
+            async for m in await client.aio.models.list():
+                actions = getattr(m, "supported_actions", None) or []
+                if "bidiGenerateContent" in actions:
+                    names.append((m.name or "").replace("models/", ""))
+        except Exception as exc:
+            log.warning("Could not list Gemini models: %s", exc)
+
+        # Prefer "live" models over native-audio previews (those crashed with tools in testing),
+        # then the highest version number.
+        def rank(n):
+            kind = 0 if "live" in n and "native-audio" not in n else 1 if "live" in n else 2
+            nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", n.split("preview")[0])]
+            return (kind, -(max(nums) if nums else 0), n)
+        _live_models_cache = sorted(names, key=rank)
+    return _live_models_cache
+
+
+async def pick_live_model(client, wanted: str) -> str:
+    """Use the configured model if this key can use it; otherwise the best available one."""
+    available = await live_models(client)
+    if not available or wanted in available:
+        return wanted
+    log.warning("Live model %s is not available for this key; using %s", wanted, available[0])
+    return available[0]
+
+
 class GuideSession:
     def __init__(self, ws: WebSocket):
         self.ws = ws
@@ -94,6 +130,7 @@ class GuideSession:
         await self.ws.send_text(json.dumps(payload))
 
     async def run(self) -> None:
+        self.model = await pick_live_model(self.client, self.model)
         async with self.client.aio.live.connect(model=self.model, config=build_config()) as session:
             log.info("Gemini Live session open (model=%s)", self.model)
             await self.send_json({"type": "status", "status": "ready"})
