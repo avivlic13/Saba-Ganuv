@@ -24,6 +24,8 @@ router = APIRouter()
 
 # Any Gemini text+vision model. Override with GEMINI_TEXT_MODEL in backend/.env.
 DEFAULT_TEXT_MODEL = "gemini-flash-latest"
+# Tried in order if the model above is not available for this key.
+FALLBACK_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 _client = None
@@ -91,17 +93,36 @@ async def ai(req: AiRequest):
         response_mime_type="application/json" if req.json_mode else "text/plain",
         temperature=0.4,
     )
-    model = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
-    try:
-        resp = await client().aio.models.generate_content(model=model, contents=contents, config=config)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        msg = str(exc)
-        log.warning("Gemini text call failed: %s", msg)
-        if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
-            raise HTTPException(429, "rate_limited")
-        raise HTTPException(502, msg[:300])
+    first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+    models = [first] + [m for m in FALLBACK_MODELS if m != first]
+    resp, last_error = None, ""
+    for model in models:
+        try:
+            resp = await client().aio.models.generate_content(model=model, contents=contents, config=config)
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            last_error = str(exc)
+            log.warning("Gemini text call failed with %s: %s", model, last_error)
+            if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
+                raise HTTPException(429, "rate_limited")
+            if "404" in last_error or "NOT_FOUND" in last_error:
+                continue  # model name not available: try the next one
+            break
+    if resp is None:
+        # 424, not 502: the tunnel replaces 502 answers with its own page and hides the reason.
+        raise HTTPException(424, "Gemini error: " + last_error[:400])
     text = resp.text or ""
     value = _parse(text) if req.json_mode else None
     return {"value": value} if value is not None else {"text": text}
+
+
+@router.get("/api/ai-check")
+async def ai_check():
+    """Open /api/ai-check in a browser to see whether the Gemini key and model work."""
+    try:
+        r = await ai(AiRequest(messages=[Msg(role="user", content='Reply with the JSON {"ok": true}')]))
+        return {"ok": True, "answer": r}
+    except HTTPException as exc:
+        return {"ok": False, "status": exc.status_code, "error": exc.detail}
