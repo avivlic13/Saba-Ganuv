@@ -39,7 +39,12 @@ def client():
         key = os.environ.get("GEMINI_API_KEY", "")
         if not key or key == "your-key-here":
             raise HTTPException(503, "GEMINI_API_KEY is missing in backend/.env")
-        _client = genai.Client(api_key=key)
+        # Fail fast: the SDK would otherwise retry an overloaded model for a minute or more,
+        # and the user hears nothing. We move to the next model ourselves instead.
+        _client = genai.Client(api_key=key, http_options=types.HttpOptions(
+            timeout=int(os.environ.get("GEMINI_TIMEOUT_MS", "25000")),
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ))
     return _client
 
 
@@ -166,3 +171,20 @@ async def ai_check():
     except Exception as exc:
         result["live_models_error"] = str(exc)[:300]
     return result
+
+
+@router.get("/api/log")
+async def log_tail(lines: int = 80):
+    """Last lines of logs/server.log, for debugging from a phone or browser."""
+    from pathlib import Path
+    path = Path(__file__).resolve().parent.parent / "logs" / "server.log"
+    try:
+        text = path.read_text(errors="replace").splitlines()[-max(1, min(lines, 400)):]
+    except OSError as exc:
+        return {"error": str(exc)}
+    key = os.environ.get("GEMINI_API_KEY", "")
+    out = "\n".join(text)
+    if key and len(key) > 8:
+        out = out.replace(key, "[key]")
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(out)

@@ -103,6 +103,8 @@ class TurnGuide:
         self.started_speech = 0.0
         self.lock = asyncio.Lock()
         self.pending = None        # (event_text, audio) waiting while a turn runs
+        self.noise = 0.01          # background loudness (TV sound, room): low percentile of recent levels
+        self.levels = []
 
     async def send_json(self, obj) -> None:
         await self.ws.send_text(json.dumps(obj))
@@ -145,7 +147,13 @@ class TurnGuide:
 
     async def _audio(self, pcm: bytes) -> None:
         now = time.monotonic()
-        loud = _rms(pcm) > SPEECH_RMS
+        level = _rms(pcm)
+        # Background = a low percentile of the last ~3 s, so a playing TV is not taken for speech.
+        self.levels.append(level)
+        del self.levels[:-75]
+        if len(self.levels) >= 10:
+            self.noise = sorted(self.levels)[len(self.levels) // 5]
+        loud = level > max(SPEECH_RMS, self.noise * 2.5)
         if not self.in_speech:
             self.loud = self.loud + 1 if loud else 0
             self.speech.extend(pcm)
@@ -162,6 +170,7 @@ class TurnGuide:
             self.in_speech, self.loud = False, 0
             if self.nav.event is None or not self.nav.user_acted:
                 self.nav.mark_user_acted("speech")
+            log.info("utterance: %.1fs of audio (background level %.3f)", len(audio) / (RATE * 2), self.noise)
             self._schedule("[the user spoke] Listen to the audio.", audio)
 
     def _schedule(self, event: str, audio: bytes = None) -> None:
@@ -200,6 +209,8 @@ class TurnGuide:
             temperature=0.3,
         )
         t0 = time.monotonic()
+        if audio:
+            await self.send_json({"type": "thinking"})
         try:
             resp = await generate([types.Content(role="user", parts=parts)], config)
         except GeminiError as exc:
