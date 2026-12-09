@@ -1,0 +1,107 @@
+"""POST /api/ai: the AI behind Ezra's topics (scams, phone, health fund, bank, rights).
+
+Ezra was first built as a Claude artifact and asks for help through `sample.json(messages, opts)`.
+frontend/ezra-bridge.js provides that same function in a normal browser and sends the request
+here; this module forwards it to Gemini and returns the JSON answer.
+
+Request:  {"messages": [{"role": "user"|"assistant", "content": str}, ...],
+           "images": [{"mime": "image/jpeg", "data": "<base64>"}]}   (images optional)
+Response: {"value": <parsed JSON>} or {"text": str} when the model did not return JSON.
+"""
+import base64
+import json
+import logging
+import os
+from typing import List, Optional
+
+from fastapi import APIRouter, HTTPException
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
+
+log = logging.getLogger("clearguide")
+router = APIRouter()
+
+# Any Gemini text+vision model. Override with GEMINI_TEXT_MODEL in backend/.env.
+DEFAULT_TEXT_MODEL = "gemini-flash-latest"
+MAX_IMAGE_BYTES = 6 * 1024 * 1024
+
+_client = None
+
+
+def client():
+    global _client
+    if _client is None:
+        key = os.environ.get("GEMINI_API_KEY", "")
+        if not key or key == "your-key-here":
+            raise HTTPException(503, "GEMINI_API_KEY is missing in backend/.env")
+        _client = genai.Client(api_key=key)
+    return _client
+
+
+class Msg(BaseModel):
+    role: str
+    content: str
+
+
+class Img(BaseModel):
+    mime: str = "image/jpeg"
+    data: str
+
+
+class AiRequest(BaseModel):
+    messages: List[Msg]
+    images: Optional[List[Img]] = None
+    json_mode: bool = True
+
+
+def _parse(text: str):
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except ValueError:
+                pass
+    return None
+
+
+@router.post("/api/ai")
+async def ai(req: AiRequest):
+    if not req.messages or req.messages[-1].role != "user":
+        raise HTTPException(400, "messages must end with a user message")
+    contents = []
+    for i, m in enumerate(req.messages):
+        parts = [types.Part(text=m.content)]
+        if i == len(req.messages) - 1:
+            for img in req.images or []:
+                raw = base64.b64decode(img.data)
+                if len(raw) > MAX_IMAGE_BYTES:
+                    raise HTTPException(413, "image too large")
+                parts.append(types.Part.from_bytes(data=raw, mime_type=img.mime))
+        contents.append(types.Content(role="model" if m.role == "assistant" else "user", parts=parts))
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json" if req.json_mode else "text/plain",
+        temperature=0.4,
+    )
+    model = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+    try:
+        resp = await client().aio.models.generate_content(model=model, contents=contents, config=config)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        msg = str(exc)
+        log.warning("Gemini text call failed: %s", msg)
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+            raise HTTPException(429, "rate_limited")
+        raise HTTPException(502, msg[:300])
+    text = resp.text or ""
+    value = _parse(text) if req.json_mode else None
+    return {"value": value} if value is not None else {"text": text}
