@@ -76,19 +76,32 @@ def build_config() -> types.LiveConnectConfig:
 
 
 _live_models_cache = None
+_all_models = []
+_list_error = ""
+# Tried after the configured model and any listed ones, if Google says a name is not found.
+LIVE_FALLBACKS = ["gemini-4-live", "gemini-3.8-live", "gemini-live-latest"]
+
+
+def _not_found(exc) -> bool:
+    t = str(exc)
+    return "404" in t or "NOT_FOUND" in t or "not found" in t.lower() or "not supported" in t.lower()
 
 
 async def live_models(client) -> list:
     """Model names this key may use with the Live API (bidiGenerateContent), best first."""
     global _live_models_cache
     if _live_models_cache is None:
+        global _list_error
         names = []
         try:
             async for m in await client.aio.models.list():
+                name = (m.name or "").replace("models/", "")
                 actions = getattr(m, "supported_actions", None) or []
-                if "bidiGenerateContent" in actions:
-                    names.append((m.name or "").replace("models/", ""))
+                _all_models.append({"name": name, "actions": list(actions)})
+                if "bidiGenerateContent" in actions or "live" in name:
+                    names.append(name)
         except Exception as exc:
+            _list_error = str(exc)[:300]
             log.warning("Could not list Gemini models: %s", exc)
 
         # Prefer "live" models over native-audio previews (those crashed with tools in testing),
@@ -115,6 +128,7 @@ class GuideSession:
         self.ws = ws
         self.client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
         self.model = os.environ.get("GEMINI_LIVE_MODEL", DEFAULT_MODEL)
+        self.opened = False  # True once a Live session connected (then errors are not "model not found")
         self.started = time.monotonic()
         self.frames_sent = 0
         self.audio_chunks = 0
@@ -130,8 +144,28 @@ class GuideSession:
         await self.ws.send_text(json.dumps(payload))
 
     async def run(self) -> None:
-        self.model = await pick_live_model(self.client, self.model)
+        # Try the configured model, then models this key lists for Live, then known names.
+        listed = await live_models(self.client)
+        candidates = []
+        for m in [self.model] + listed + LIVE_FALLBACKS:
+            if m and m not in candidates:
+                candidates.append(m)
+        last_exc = None
+        for model in candidates:
+            try:
+                await self._run_with(model)
+                return
+            except Exception as exc:
+                if self.opened or not _not_found(exc):
+                    raise
+                log.warning("Live model %s refused (%s); trying the next one", model, str(exc)[:120])
+                last_exc = exc
+        raise RuntimeError("No Gemini Live model is available for this API key: " + str(last_exc)[:300])
+
+    async def _run_with(self, model: str) -> None:
+        self.model = model
         async with self.client.aio.live.connect(model=self.model, config=build_config()) as session:
+            self.opened = True
             log.info("Gemini Live session open (model=%s)", self.model)
             await self.send_json({"type": "status", "status": "ready"})
             up = asyncio.create_task(self._upstream(session))

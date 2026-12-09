@@ -9,6 +9,7 @@ Request:  {"messages": [{"role": "user"|"assistant", "content": str}, ...],
 Response: {"value": <parsed JSON>} or {"text": str} when the model did not return JSON.
 """
 import base64
+import re
 import json
 import logging
 import os
@@ -23,9 +24,9 @@ log = logging.getLogger("clearguide")
 router = APIRouter()
 
 # Any Gemini text+vision model. Override with GEMINI_TEXT_MODEL in backend/.env.
-DEFAULT_TEXT_MODEL = "gemini-flash-latest"
+DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
 # Tried in order if the model above is not available for this key.
-FALLBACK_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"]
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 _client = None
@@ -95,8 +96,12 @@ async def ai(req: AiRequest):
     )
     first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
     models = [first] + [m for m in FALLBACK_MODELS if m != first]
-    resp, last_error = None, ""
-    for model in models:
+    resp, last_error, tried = None, "", []
+    while models:
+        model = models.pop(0)
+        if model in tried:
+            continue
+        tried.append(model)
         try:
             resp = await client().aio.models.generate_content(model=model, contents=contents, config=config)
             break
@@ -108,6 +113,10 @@ async def ai(req: AiRequest):
             if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
                 raise HTTPException(429, "rate_limited")
             if "404" in last_error or "NOT_FOUND" in last_error:
+                # Google often names the replacement: "... use models/gemini-x-flash ..."
+                hint = re.search(r"use models/([\w.-]+)", last_error)
+                if hint:
+                    models.insert(0, hint.group(1))
                 continue  # model name not available: try the next one
             break
     if resp is None:
@@ -130,6 +139,10 @@ async def ai_check():
         from gemini_session import live_models
         result["live_models"] = await live_models(client())
         result["live_model_setting"] = os.environ.get("GEMINI_LIVE_MODEL", "")
+        import gemini_session as gs
+        result["models_seen"] = [m["name"] for m in gs._all_models][:80]
+        if gs._list_error:
+            result["list_error"] = gs._list_error
     except Exception as exc:
         result["live_models_error"] = str(exc)[:300]
     return result
