@@ -10,7 +10,7 @@ if [ ! -x .venv/bin/python ]; then
   echo "Setting up Python (first run only)..."
   python3 -m venv .venv
 fi
-.venv/bin/pip install -q -r backend/requirements.txt
+.venv/bin/pip install -q -r backend/requirements.txt qrcode
 
 # 2. Gemini key
 if [ ! -f backend/.env ]; then cp backend/.env.example backend/.env; fi
@@ -53,4 +53,8 @@ echo " Phone / friends: ${URL:-(tunnel failed - see logs/tunnel.out)}"
 echo " Live TV help:    ${URL:-...}/tv/"
 echo " Keep this window open. Ctrl+C to stop."
 echo "=============================================="
+if [ -n "$URL" ]; then
+  echo " Scan with the phone camera to open Ezra+:"
+  .venv/bin/python -c "import qrcode,sys; q=qrcode.QRCode(border=1); q.add_data(sys.argv[1]); q.print_ascii(invert=True)" "$URL" 2>/dev/null || true
+fi
 wait $SERVER
