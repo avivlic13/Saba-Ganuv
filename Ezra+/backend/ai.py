@@ -31,6 +31,7 @@ FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "
 # A model that answered 503/504 is skipped for this long, so the next turn goes straight
 # to one that works instead of waiting on the busy one again.
 COOLDOWN_S = 120
+QUOTA_COOLDOWN_S = 90  # after "quota exceeded" (429) on one model
 # Order for TV turns, where speed matters most. Measured with /api/speedtest; override with
 # TURN_MODELS in backend/.env.
 # Measured 2026-12-11 with /api/probe: 3.5-flash-lite 1-2 s, 3.6-flash ~10 s, 3.5-flash ~22 s,
@@ -127,8 +128,10 @@ async def generate(contents, config, models=None):
     now = time.monotonic()
     models = [m for m in models if m not in _dead]
     ready = [m for m in models if _busy_until.get(m, 0) <= now]
-    models = ready + [m for m in models if m not in ready]  # busy ones last, not dropped
-    last_error, tried = "", []
+    # Resting models are skipped (each call on them spends quota); if all rest, try the
+    # one whose rest ends first.
+    models = ready or sorted(models, key=lambda m: _busy_until.get(m, 0))[:1]
+    last_error, tried, saw_quota = "", [], False
     while models:
         model = models.pop(0)
         if model in tried:
@@ -142,7 +145,10 @@ async def generate(contents, config, models=None):
             last_error = str(exc)
             log.warning("Gemini call failed with %s: %s", model, last_error[:200])
             if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
-                raise GeminiError(last_error, rate_limited=True)
+                # Free-tier quotas are per model: rest this one and try the next.
+                _busy_until[model] = time.monotonic() + QUOTA_COOLDOWN_S
+                saw_quota = True
+                continue
             bad_setting = "thinking" in last_error.lower() or "INVALID_ARGUMENT" in last_error
             if bad_setting and getattr(config, "thinking_config", None) is not None:
                 # Some models do not accept a thinking setting: drop it and try this model again.
@@ -163,7 +169,7 @@ async def generate(contents, config, models=None):
                 _busy_until[model] = time.monotonic() + COOLDOWN_S
                 continue
             break
-    raise GeminiError(last_error)
+    raise GeminiError(last_error, rate_limited=saw_quota)
 
 
 @router.post("/api/ai")

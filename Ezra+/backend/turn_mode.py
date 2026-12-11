@@ -41,8 +41,8 @@ RATE = 16000
 
 # The remote is shown only when the user asks where a button is (REMOTE_HELP=always: every press).
 REMOTE_HELP = os.environ.get("REMOTE_HELP", "ask")
-RETRIES = 4
-RETRY_WAIT_S = [1.5, 3.0, 5.0]
+RETRIES = 3
+RETRY_WAIT_S = [3.0, 8.0]
 MAX_REPEAT = 6  # "press left 3 times": at most this many in one instruction
 SPEECH_RMS = 0.03          # loudness (0-1) that counts as speech
 SPEECH_START_CHUNKS = 3    # 3 x 40 ms of speech starts an utterance
@@ -287,6 +287,8 @@ class TurnGuide:
             except GeminiError as exc:
                 # Never tell the user the service is busy: keep "thinking" and try again quietly.
                 log.warning("turn: Gemini error (attempt %d): %s", attempt + 1, str(exc)[:200])
+                if attempt == RETRIES - 1:
+                    break
                 await self.send_json({"type": "thinking"})
                 await asyncio.sleep(RETRY_WAIT_S[min(attempt, len(RETRY_WAIT_S) - 1)])
         if resp is None:
