@@ -27,7 +27,11 @@ router = APIRouter()
 DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
 # Tried in order if the model above is not available for this key.
 FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
-                   "gemini-flash-latest", "gemini-2.5-flash"]
+                   "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"]
+# A model that answered 503/504 is skipped for this long, so the next turn goes straight
+# to one that works instead of waiting on the busy one again.
+COOLDOWN_S = 120
+_busy_until = {}
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 _client = None
@@ -94,8 +98,12 @@ async def generate(contents, config):
     Moves on when a model is not found (404) or overloaded (503); Google's 404 text often
     names the replacement model, which is tried next.
     """
+    import time
     first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
     models = [first] + [m for m in FALLBACK_MODELS if m != first]
+    now = time.monotonic()
+    ready = [m for m in models if _busy_until.get(m, 0) <= now]
+    models = ready + [m for m in models if m not in ready]  # busy ones last, not dropped
     last_error, tried = "", []
     while models:
         model = models.pop(0)
@@ -111,12 +119,22 @@ async def generate(contents, config):
             log.warning("Gemini call failed with %s: %s", model, last_error[:200])
             if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
                 raise GeminiError(last_error, rate_limited=True)
+            if "thinking" in last_error.lower() and getattr(config, "thinking_config", None) is not None:
+                # Some models do not accept a thinking setting: drop it and try this model again.
+                config = config.model_copy(update={"thinking_config": None})
+                tried.remove(model)
+                models.insert(0, model)
+                continue
             if "404" in last_error or "NOT_FOUND" in last_error:
                 hint = re.search(r"use models/([\w.-]+)", last_error)
                 if hint:
                     models.insert(0, hint.group(1))
                 continue
-            if "503" in last_error or "UNAVAILABLE" in last_error or "500" in last_error:
+            if any(code in last_error for code in ("503", "504", "500", "UNAVAILABLE", "DEADLINE_EXCEEDED")):
+                _busy_until[model] = time.monotonic() + COOLDOWN_S
+                continue
+            if "timed out" in last_error.lower() or "timeout" in type(exc).__name__.lower():
+                _busy_until[model] = time.monotonic() + COOLDOWN_S
                 continue
             break
     raise GeminiError(last_error)

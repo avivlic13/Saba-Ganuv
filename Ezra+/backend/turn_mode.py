@@ -207,6 +207,9 @@ class TurnGuide:
             system_instruction=SYSTEM_INSTRUCTION + TURN_ADDENDUM,
             response_mime_type="application/json",
             temperature=0.3,
+            # A remote-control step needs speed more than deep reasoning.
+            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
         t0 = time.monotonic()
         if audio:
