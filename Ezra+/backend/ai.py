@@ -33,7 +33,9 @@ FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "
 COOLDOWN_S = 120
 # Order for TV turns, where speed matters most. Measured with /api/speedtest; override with
 # TURN_MODELS in backend/.env.
-FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash"]
+# Measured 2026-12-11 with /api/probe: 3.5-flash-lite 1-2 s, 3.6-flash ~10 s, 3.5-flash ~22 s,
+# 3.8-flash and Gemma 4 overloaded (503).
+FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"]
 _busy_until = {}
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
@@ -232,7 +234,7 @@ async def speedtest():
             names.append(m)
     config = types.GenerateContentConfig(
         response_mime_type="application/json", temperature=0,
-        thinking_config=types.ThinkingConfig(thinking_budget=0))
+        thinking_config=types.ThinkingConfig(thinking_level="low"))
     prompt = [types.Content(role="user", parts=[types.Part(
         text='A TV menu shows Home, Movies, Settings; Movies is highlighted. To reach Settings, '
              'which one arrow? Reply JSON {"press": "..."}')])]

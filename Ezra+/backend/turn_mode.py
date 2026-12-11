@@ -242,8 +242,9 @@ class TurnGuide:
             system_instruction=SYSTEM_INSTRUCTION + TURN_ADDENDUM,
             response_mime_type="application/json",
             temperature=0.3,
-            # A remote-control step needs speed more than deep reasoning.
-            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            # A remote-control step needs speed more than deep reasoning. (thinking_budget=0 is
+            # refused by gemini-3.5-flash-lite with 400; thinking_level="low" works.)
+            thinking_config=types.ThinkingConfig(thinking_level="low"),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
         t0 = time.monotonic()
@@ -313,7 +314,7 @@ class TurnGuide:
         deadline = time.monotonic() + REMOTE_LOOK_FOR_S
         config = types.GenerateContentConfig(
             response_mime_type="application/json", temperature=0,
-            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            thinking_config=types.ThinkingConfig(thinking_level="low"),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         hint = ("The user's remote was recognised before as: " + layout_text(self.remote_id)
                 if self.remote_id else "First recognise which remote this is, then use its layout.")
