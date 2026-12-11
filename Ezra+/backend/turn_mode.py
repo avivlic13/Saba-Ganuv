@@ -49,6 +49,7 @@ MAX_UTTERANCE_S = 15.0
 # exact button on it. Set REMOTE_HELP=0 in backend/.env to skip this.
 REMOTE_LOOK_EVERY_S = 2.0
 REMOTE_LOOK_FOR_S = 30.0
+TV_CHECK_AFTER_S = 12.0
 BUTTON_WORDS = {
     "up": "the UP arrow of the round navigation pad (D-pad)",
     "down": "the DOWN arrow of the round navigation pad (D-pad)",
@@ -91,6 +92,13 @@ Use "say" also for greetings, questions about the goal, asking to point the phon
 and "All done!" (with next_press "none" and target_type "none").
 target_type is "tv_ui_element" for something on the TV screen; never draw a box on the TV for a
 remote button.
+THE LOOP: you see the TV, choose one press; the app shows that button on the remote; the user
+presses it and points the camera back at the TV; you see the TV again and choose the next press.
+Always judge progress from what the TV shows NOW. The goal is reached only when you can SEE the
+result on the TV (for "open YouTube": YouTube's own home screen with its logo and video rows is
+open). Only then set next_press "none", target_type "none" and say "All done! <what is now on
+the screen>." If the image shows the remote or the room instead of the TV, set next_press
+"none" and ask the user to point the camera at the TV.
 """
 
 
@@ -140,6 +148,7 @@ class TurnGuide:
         self.phase = "tv"          # "tv", or "find_remote" while waiting for the remote in view
         self.remote_id = None      # which remote (remotes.py) the user has, once recognised
         self.remote_task = None
+        self.tv_check_task = None  # backup: look at the TV even if the phone misses the change
         self.noise = 0.01          # background loudness (TV sound, room): low percentile of recent levels
         self.levels = []
 
@@ -235,6 +244,8 @@ class TurnGuide:
             asyncio.create_task(self._turn(event, audio))
 
     async def _ask(self, event: str, audio) -> None:
+        if self.tv_check_task and not self.tv_check_task.done():
+            self.tv_check_task.cancel()  # a real turn is happening: the backup is not needed
         parts = []
         if self.history:
             parts.append(types.Part(text="Earlier in this session:\n" + "\n".join(self.history[-10:])))
@@ -386,4 +397,18 @@ class TurnGuide:
             try:
                 await self.say("After you press it, point the camera back at the TV.")
             except Exception:
-                pass
+                return
+            # Usually the phone notices the camera turning back to the TV and sends
+            # "screen_changed". If it does not within TV_CHECK_AFTER_S, look anyway.
+            self.tv_check_task = asyncio.create_task(self._tv_check_later())
+
+    async def _tv_check_later(self) -> None:
+        try:
+            await asyncio.sleep(TV_CHECK_AFTER_S)
+        except asyncio.CancelledError:
+            return
+        if self.phase == "tv" and not self.lock.locked():
+            log.info("no screen change reported: checking the TV anyway")
+            self.nav.mark_user_acted("screen_changed")
+            self._schedule("[check] The user pressed the button and should be pointing the camera "
+                           "back at the TV. Judge the result and give the next step.")
