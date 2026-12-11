@@ -81,10 +81,16 @@ JSON object:
    none), target_label, focus_label, focus_bbox_norm [ymin,xmin,ymax,xmax] 0-1000,
    target_bbox_norm, target_direction, next_press (up|down|left|right|ok|back|home|none)}
 Rules: give a step whenever you know the goal and can see the TV. The app speaks the button
-press itself, so when step.next_press is a button, "say" must NOT mention any button (leave it
-empty or say something short like "Let's open the settings."). Use "say" for greetings,
-questions about the goal, asking to point the phone at the TV, and "All done!" (with
-next_press "none" and target_type "none").
+press itself and then asks the user to show the remote, so when there is no question to answer,
+keep "say" empty or very short ("Let's open the settings.").
+If the user ASKS something ("what do you mean?", "where is it?", "I don't understand"), answer
+it in "say" first, plainly and kindly, in one or two short sentences. Buttons like Home, Back,
+OK and the arrows are always on the REMOTE CONTROL, never on the TV screen; say so when it helps
+("The Home button is on your remote: the little house.").
+Use "say" also for greetings, questions about the goal, asking to point the phone at the TV,
+and "All done!" (with next_press "none" and target_type "none").
+target_type is "tv_ui_element" for something on the TV screen; never draw a box on the TV for a
+remote button.
 """
 
 
@@ -121,6 +127,7 @@ class TurnGuide:
         self.ws = ws
         self.nav = nav
         self.frame = None
+        self.frame_t = 0.0
         self.history = []          # short text log of earlier turns, for context
         self.goal_known = False
         self.speech = bytearray()
@@ -157,6 +164,7 @@ class TurnGuide:
                 kind, body = data[0], data[1:]
                 if kind == KIND_VIDEO:
                     self.frame = bytes(body)
+                    self.frame_t = time.monotonic()
                 elif kind == KIND_AUDIO:
                     await self._audio(bytes(body))
                 continue
@@ -230,7 +238,7 @@ class TurnGuide:
         parts = []
         if self.history:
             parts.append(types.Part(text="Earlier in this session:\n" + "\n".join(self.history[-10:])))
-        frame = self.frame  # the exact image this turn looks at; sent back with the step
+        frame, frame_t = self.frame, self.frame_t  # the image this turn looks at
         if frame:
             parts.append(types.Part.from_bytes(data=frame, mime_type="image/jpeg"))
         else:
@@ -277,18 +285,25 @@ class TurnGuide:
             step["corrected"] = note
             if press != "none" and step.get("target_type") == "none":
                 step["target_type"] = "tv_ui_element"
-        if frame:
-            # The camera keeps moving while the model thinks, so boxes are drawn on this
-            # snapshot (the image the model saw), not on the live video.
-            step["snapshot"] = base64.b64encode(frame).decode()
+        if step.get("target_type") == "remote_button":
+            # A remote button is boxed later, on the camera view of the remote itself.
+            step["target_bbox_norm"] = []
+            step["focus_bbox_norm"] = []
+        # How old the analysed frame is: the phone hides the boxes if the camera moved since.
+        step["frame_age_ms"] = int((time.monotonic() - frame_t) * 1000) if frame else 0
         await self.send_json({"type": "step", "step": step})
         self.history.append("Step: %s; highlighted %s; told the user to press %s"
                             % (step.get("subtask"), step.get("focus_label"), press))
+        if press in PHRASES and say and heard:
+            # The user said something: speak the answer before the press. (Live mode keeps the
+            # model quiet during presses; here an unanswered question left users stuck.)
+            self.history.append("You said: " + say)
+            await self.say(say)
         if press in PHRASES:
             seen = self.nav.effective_result
             lead = ("pre_again" if seen == "did_not_move" else "pre_sorry" if seen == "moved_wrong_way"
                     else "pre_good" if seen == "moved_as_expected" else None)
-            if REMOTE_HELP and not (step.get("target_type") == "remote_button" and step.get("target_bbox_norm")):
+            if REMOTE_HELP:  # always on the remote itself: a box drawn on the TV picture misleads
                 self._start_remote_search(step, press, lead)
             else:
                 await self.send_json({"type": "cue", "press": press, "lead": lead})
@@ -321,9 +336,10 @@ class TurnGuide:
         prompt = LOCATE_PROMPT.format(button=BUTTON_WORDS.get(press, press), remote_hint=hint,
                                       catalog=catalog_text())
         found = None
+        sent_at = 0.0
         try:
             while time.monotonic() < deadline and self.phase == "find_remote":
-                frame = self.frame
+                frame, frame_t = self.frame, self.frame_t
                 if frame:
                     try:
                         resp = await generate([types.Content(role="user", parts=[
@@ -341,7 +357,7 @@ class TurnGuide:
                                 short = BY_ID[rid]["name"].split(" (")[0].split(" / ")[0]
                                 await self.say("I see your " + short + ".")
                         if out.get("button_found") and isinstance(box, list) and len(box) == 4:
-                            found = (frame, box)
+                            found = (frame_t, box)
                             break
                     except GeminiError as exc:
                         log.warning("remote look failed: %s", str(exc)[:150])
@@ -350,11 +366,11 @@ class TurnGuide:
                 return
             self.phase = "tv"
             if found:
-                frame, box = found
+                frame_t, box = found
                 await self.send_json({"type": "step", "step": dict(
                     step, target_type="remote_button", target_label=press.upper(),
                     target_bbox_norm=box, focus_bbox_norm=[],
-                    snapshot=base64.b64encode(frame).decode())})
+                    frame_age_ms=int((time.monotonic() - frame_t) * 1000))})
                 await self.send_json({"type": "cue", "press": press, "lead": None})
             else:
                 await self.say("I could not see the remote, but that's fine.")

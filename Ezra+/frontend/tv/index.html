@@ -33,13 +33,6 @@
     #stop { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); right: 0.75rem; font-size: 1.25rem;
       padding: 0.6rem 1.1rem; border-radius: 0.6rem; border: 3px solid #fff; background: #000; color: #fff; }
     #stop[hidden] { display: none; }
-    #snap { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); left: 0.75rem; width: 46vw; max-width: 22rem;
-      border: 3px solid #ffd60a; border-radius: 0.6rem; overflow: hidden; background: #000; z-index: 2; }
-    #snap[hidden] { display: none; }
-    #snap img { display: block; width: 100%; height: auto; }
-    #snap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    #snap span { position: absolute; bottom: 0; left: 0; right: 0; padding: 0.15rem 0.4rem; font-size: 0.85rem;
-      background: rgba(0,0,0,0.7); color: #fff; direction: rtl; font-family: Rubik, system-ui, sans-serif; }
   </style>
   <style>
 
@@ -90,7 +83,6 @@
     <div id="debug"></div>
   </div>
   <button id="stop" hidden>סיום</button>
-  <div id="snap" hidden><img alt=""><canvas></canvas><span>מה שראיתי</span></div>
   <div id="welcome"><main>
   <div class="brand">
     <svg class="logo" viewBox="0 0 155 64" role="img" aria-label="Ezra"><g class="e"><rect x="2" y="6" width="11" height="52" rx="5.5"/><rect x="2" y="6" width="19" height="11" rx="5.5"/><rect x="2" y="26.5" width="29" height="11" rx="5.5"/><rect x="2" y="47" width="40" height="11" rx="5.5"/></g><circle class="d" cx="30" cy="11.5" r="6.5"/><path class="t" transform="translate(-5 0)" d="M56.5 31.5 H79.5 L56.5 52.5 H79.5 M93.5 52.5 V31.5 M93.5 43 Q93.5 31.5 105 31.5 H109 M144.5 31.5 V52.5 M144.5 42 A10.5 10.5 0 1 1 123.5 42 A10.5 10.5 0 1 1 144.5 42"/></svg>

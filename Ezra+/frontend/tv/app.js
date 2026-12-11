@@ -93,7 +93,11 @@ function captureFrame() {
     frameCanvas.height = Math.round(video.videoHeight * scale);
     frameCanvas.getContext("2d").drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
     frameCanvas.toBlob(async (blob) => {
-      if (blob) sendTagged(KIND_VIDEO, await blob.arrayBuffer());
+      if (blob) {
+        sendTagged(KIND_VIDEO, await blob.arrayBuffer());
+        const thumb = snapshot();
+        if (thumb) { frameLog.push({ t: performance.now(), thumb }); if (frameLog.length > 60) frameLog.shift(); }
+      }
       resolve();
     }, "image/jpeg", JPEG_QUALITY);
   });
@@ -164,6 +168,10 @@ function armWatch() {
 function disarmWatch() { watch.armed = false; }
 
 async function watchTick() {
+  if (!boxes.hidden && boxes.base && currentStep) {
+    const v = snapshot();
+    if (v && diffFrac(v, boxes.base) > MOVE_FRAC) { boxes.hidden = true; drawStep(); }
+  }
   if (!watch.armed || !ws || ws.readyState !== WebSocket.OPEN) return;
   const cur = snapshot();
   if (!cur) return;
@@ -289,45 +297,23 @@ function bboxToOverlay(b) {
   return { x: ox + xmin * dw, y: oy + ymin * dh, w: (xmax - xmin) * dw, h: (ymax - ymin) * dh };
 }
 
-// Turn mode sends the frame the model analyzed (step.snapshot). The camera has moved on by
-// the time the answer comes, so boxes go on that snapshot, in a small corner picture.
-const snapEl = $("snap"), snapImg = snapEl.querySelector("img"), snapCanvas = snapEl.querySelector("canvas");
-function drawBoxes(ctx, step, toPx) {
-  const d = window.devicePixelRatio || 1;
-  const f = step.focus_bbox_norm;
-  if (Array.isArray(f) && f.length === 4 && step.target_type !== "none") {
-    const fr = toPx(f);
-    ctx.save(); ctx.setLineDash([8 * d, 6 * d]); ctx.lineWidth = 3 * d; ctx.strokeStyle = "#ffffff";
-    ctx.strokeRect(fr.x, fr.y, fr.w, fr.h); ctx.restore();
-  }
-  const b = step.target_bbox_norm;
-  if (!Array.isArray(b) || b.length !== 4 || step.target_type === "none") return;
-  const r = toPx(b);
-  ctx.lineWidth = 6 * d; ctx.strokeStyle = "#000"; ctx.strokeRect(r.x, r.y, r.w, r.h);
-  ctx.lineWidth = 4 * d; ctx.strokeStyle = "#ffd60a"; ctx.strokeRect(r.x, r.y, r.w, r.h);
+// Boxes are drawn on the live camera only while the view still matches the frame the AI
+// looked at. Turn mode answers a few seconds late, so we keep small thumbnails of recently
+// sent frames, compare the one the AI used (step.frame_age_ms) with the view now, and hide
+// the boxes as soon as the camera moves.
+const MOVE_FRAC = 0.05;     // this much of the picture differs = the camera moved
+const frameLog = [];        // {t, thumb} of recently sent frames
+const boxes = { hidden: false, base: null };
+function thumbAt(t) {
+  let best = null;
+  for (const f of frameLog) if (!best || Math.abs(f.t - t) < Math.abs(best.t - t)) best = f;
+  return best ? best.thumb : null;
 }
-function drawSnapshot() {
-  const step = currentStep;
-  const d = window.devicePixelRatio || 1;
-  snapCanvas.width = snapCanvas.clientWidth * d;
-  snapCanvas.height = snapCanvas.clientHeight * d;
-  const ctx = snapCanvas.getContext("2d");
-  ctx.clearRect(0, 0, snapCanvas.width, snapCanvas.height);
-  if (!step) return;
-  const W = snapCanvas.width, H = snapCanvas.height;
-  drawBoxes(ctx, step, (bb) => {
-    const [ymin, xmin, ymax, xmax] = bb.map((v) => v / 1000);
-    return { x: xmin * W, y: ymin * H, w: (xmax - xmin) * W, h: (ymax - ymin) * H };
-  });
-}
-snapImg.addEventListener("load", drawSnapshot);
-
 function drawStep() {
   const ctx = overlay.getContext("2d");
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   const step = currentStep;
-  if (step && step.snapshot) return drawSnapshot();
-  if (!step || !video.videoWidth) return;
+  if (!step || !video.videoWidth || boxes.hidden) return;
   // Dashed white box: what the AI thinks is currently highlighted on the TV.
   const f = step.focus_bbox_norm;
   if (Array.isArray(f) && f.length === 4 && step.target_type !== "none") {
@@ -378,13 +364,12 @@ function renderPresses(presses) {
 
 function onStep(step) {
   currentStep = step;
-  if (step.snapshot) {
-    snapEl.hidden = step.target_type === "none";
-    snapImg.src = "data:image/jpeg;base64," + step.snapshot;
-    delete step.snapshot;
-    step.snapshot = true;  // keep the flag, drop the bytes
-  } else {
-    snapEl.hidden = true;
+  const now = snapshot();
+  boxes.base = now;
+  boxes.hidden = false;
+  if (typeof step.frame_age_ms === "number" && now) {
+    const seen = thumbAt(performance.now() - step.frame_age_ms);
+    if (seen && diffFrac(now, seen) > MOVE_FRAC) boxes.hidden = true;  // camera moved since
   }
   console.log("[step]", step);
   const press = step.next_press;
@@ -518,7 +503,6 @@ function stop() {
   setStatus("");
   stopBtn.hidden = true;
   welcomeEl.hidden = false;
-  snapEl.hidden = true;
 }
 
 // On-screen debug line: phones have no console, so show errors where the user can see them.
@@ -534,7 +518,6 @@ function showStartError(text) {
   startErrEl.textContent = text;
   stopBtn.hidden = true;
   welcomeEl.hidden = false;
-  snapEl.hidden = true;
 }
 window.addEventListener("error", (e) => showDebug(`JS error: ${e.message}`));
 window.addEventListener("unhandledrejection", (e) => showDebug(`Error: ${e.reason && (e.reason.message || e.reason)}`));
