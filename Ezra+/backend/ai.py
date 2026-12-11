@@ -37,6 +37,7 @@ COOLDOWN_S = 120
 # 3.8-flash and Gemma 4 overloaded (503).
 FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"]
 _busy_until = {}
+_dead = set()  # models this key cannot use at all (404): never tried again until restart
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 _client = None
@@ -124,6 +125,7 @@ async def generate(contents, config, models=None):
         first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
         models = [first] + [m for m in FALLBACK_MODELS if m != first]
     now = time.monotonic()
+    models = [m for m in models if m not in _dead]
     ready = [m for m in models if _busy_until.get(m, 0) <= now]
     models = ready + [m for m in models if m not in ready]  # busy ones last, not dropped
     last_error, tried = "", []
@@ -149,6 +151,7 @@ async def generate(contents, config, models=None):
                 models.insert(0, model)
                 continue
             if "404" in last_error or "NOT_FOUND" in last_error:
+                _dead.add(model)
                 hint = re.search(r"use models/([\w.-]+)", last_error)
                 if hint:
                     models.insert(0, hint.group(1))
