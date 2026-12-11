@@ -31,6 +31,9 @@ FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "
 # A model that answered 503/504 is skipped for this long, so the next turn goes straight
 # to one that works instead of waiting on the busy one again.
 COOLDOWN_S = 120
+# Order for TV turns, where speed matters most. Measured with /api/speedtest; override with
+# TURN_MODELS in backend/.env.
+FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash"]
 _busy_until = {}
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
@@ -92,15 +95,24 @@ class GeminiError(Exception):
         self.rate_limited = rate_limited
 
 
-async def generate(contents, config):
+def turn_models():
+    """Model order for TV turns: TURN_MODELS in backend/.env (comma separated), else FAST_MODELS."""
+    env = os.environ.get("TURN_MODELS", "").strip()
+    return [m.strip() for m in env.split(",") if m.strip()] or FAST_MODELS
+
+
+async def generate(contents, config, models=None):
     """generate_content with the first model that works for this key.
 
     Moves on when a model is not found (404) or overloaded (503); Google's 404 text often
     names the replacement model, which is tried next.
     """
     import time
-    first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
-    models = [first] + [m for m in FALLBACK_MODELS if m != first]
+    if models:
+        models = list(models) + [m for m in FALLBACK_MODELS if m not in models]
+    else:
+        first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
+        models = [first] + [m for m in FALLBACK_MODELS if m != first]
     now = time.monotonic()
     ready = [m for m in models if _busy_until.get(m, 0) <= now]
     models = ready + [m for m in models if m not in ready]  # busy ones last, not dropped
@@ -206,3 +218,40 @@ async def log_tail(lines: int = 80):
         out = out.replace(key, "[key]")
     from fastapi.responses import PlainTextResponse
     return PlainTextResponse(out)
+
+
+@router.get("/api/speedtest")
+async def speedtest():
+    """Time one small request per model (thinking off, 20 s limit). Open in a browser."""
+    import asyncio
+    import time
+    names = []
+    for m in turn_models() + FALLBACK_MODELS:
+        if m not in names:
+            names.append(m)
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json", temperature=0,
+        thinking_config=types.ThinkingConfig(thinking_budget=0))
+    prompt = [types.Content(role="user", parts=[types.Part(
+        text='A TV menu shows Home, Movies, Settings; Movies is highlighted. To reach Settings, '
+             'which one arrow? Reply JSON {"press": "..."}')])]
+
+    async def one(model):
+        t0 = time.monotonic()
+        cfg = config
+        for _ in range(2):
+            try:
+                r = await asyncio.wait_for(
+                    client().aio.models.generate_content(model=model, contents=prompt, config=cfg), 20)
+                return {"model": model, "seconds": round(time.monotonic() - t0, 1), "answer": (r.text or "")[:60]}
+            except Exception as exc:
+                msg = str(exc)
+                if "thinking" in msg.lower() and cfg.thinking_config is not None:
+                    cfg = cfg.model_copy(update={"thinking_config": None})
+                    continue
+                return {"model": model, "seconds": round(time.monotonic() - t0, 1),
+                        "error": (msg or type(exc).__name__)[:120]}
+
+    results = await asyncio.gather(*(one(m) for m in names))
+    ok = sorted([r for r in results if "error" not in r], key=lambda r: r["seconds"])
+    return {"fastest_first": ok, "failed": [r for r in results if "error" in r]}

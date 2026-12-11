@@ -16,6 +16,7 @@ How a turn works:
 """
 import array
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -26,7 +27,7 @@ import wave
 from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
 
-from ai import GeminiError, generate
+from ai import GeminiError, generate, turn_models
 from prompts import SYSTEM_INSTRUCTION
 from step_validator import PHRASES, NavTracker
 
@@ -196,8 +197,9 @@ class TurnGuide:
         parts = []
         if self.history:
             parts.append(types.Part(text="Earlier in this session:\n" + "\n".join(self.history[-10:])))
-        if self.frame:
-            parts.append(types.Part.from_bytes(data=self.frame, mime_type="image/jpeg"))
+        frame = self.frame  # the exact image this turn looks at; sent back with the step
+        if frame:
+            parts.append(types.Part.from_bytes(data=frame, mime_type="image/jpeg"))
         else:
             parts.append(types.Part(text="(No camera image yet.)"))
         if audio:
@@ -215,7 +217,7 @@ class TurnGuide:
         if audio:
             await self.send_json({"type": "thinking"})
         try:
-            resp = await generate([types.Content(role="user", parts=parts)], config)
+            resp = await generate([types.Content(role="user", parts=parts)], config, models=turn_models())
         except GeminiError as exc:
             log.warning("turn: Gemini error %s", str(exc)[:200])
             await self.say("Sorry, I am a bit busy. Please try again in a moment."
@@ -241,6 +243,10 @@ class TurnGuide:
             step["corrected"] = note
             if press != "none" and step.get("target_type") == "none":
                 step["target_type"] = "tv_ui_element"
+        if frame:
+            # The camera keeps moving while the model thinks, so boxes are drawn on this
+            # snapshot (the image the model saw), not on the live video.
+            step["snapshot"] = base64.b64encode(frame).decode()
         await self.send_json({"type": "step", "step": step})
         self.history.append("Step: %s; highlighted %s; told the user to press %s"
                             % (step.get("subtask"), step.get("focus_label"), press))
