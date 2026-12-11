@@ -131,7 +131,8 @@ async def generate(contents, config, models=None):
             log.warning("Gemini call failed with %s: %s", model, last_error[:200])
             if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
                 raise GeminiError(last_error, rate_limited=True)
-            if "thinking" in last_error.lower() and getattr(config, "thinking_config", None) is not None:
+            bad_setting = "thinking" in last_error.lower() or "INVALID_ARGUMENT" in last_error
+            if bad_setting and getattr(config, "thinking_config", None) is not None:
                 # Some models do not accept a thinking setting: drop it and try this model again.
                 config = config.model_copy(update={"thinking_config": None})
                 tried.remove(model)
@@ -255,3 +256,37 @@ async def speedtest():
     results = await asyncio.gather(*(one(m) for m in names))
     ok = sorted([r for r in results if "error" not in r], key=lambda r: r["seconds"])
     return {"fastest_first": ok, "failed": [r for r in results if "error" in r]}
+
+
+@router.get("/api/probe")
+async def probe(model: str, thinking: str = "0", json_mode: int = 1, image: int = 0, timeout: int = 30):
+    """One timed test call. thinking: "0" (off), "none" (model default), "low"/"high" (level).
+    Lets us find a working model and setting without restarting the server."""
+    import asyncio
+    import time
+    cfg = {"temperature": 0}
+    if json_mode:
+        cfg["response_mime_type"] = "application/json"
+    if thinking == "0":
+        cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    elif thinking in ("low", "medium", "high", "minimal"):
+        cfg["thinking_config"] = types.ThinkingConfig(thinking_level=thinking)
+    parts = [types.Part(text='A TV menu shows Home, Movies, Settings; Movies is highlighted. '
+                             'To reach Settings, which one arrow? Reply JSON {"press": "..."}')]
+    if image:
+        import base64 as b64
+        # 1x1 grey JPEG, to check that image input is accepted.
+        parts.insert(0, types.Part.from_bytes(data=b64.b64decode(
+            "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////"
+            "////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAB"
+            "PxA="), mime_type="image/jpeg"))
+    t0 = time.monotonic()
+    try:
+        r = await asyncio.wait_for(client().aio.models.generate_content(
+            model=model, contents=[types.Content(role="user", parts=parts)],
+            config=types.GenerateContentConfig(**cfg)), timeout)
+        return {"model": model, "thinking": thinking, "ok": True,
+                "seconds": round(time.monotonic() - t0, 1), "answer": (r.text or "")[:80]}
+    except Exception as exc:
+        return {"model": model, "thinking": thinking, "ok": False,
+                "seconds": round(time.monotonic() - t0, 1), "error": (str(exc) or type(exc).__name__)[:300]}
