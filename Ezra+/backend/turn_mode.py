@@ -22,6 +22,7 @@ import json
 import logging
 import math
 import time
+import os
 import wave
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -29,6 +30,7 @@ from google.genai import types
 
 from ai import GeminiError, generate, turn_models
 from prompts import SYSTEM_INSTRUCTION
+from remotes import BY_ID, catalog_text, layout_text
 from step_validator import PHRASES, NavTracker
 
 log = logging.getLogger("clearguide")
@@ -37,10 +39,34 @@ KIND_AUDIO = 0x01
 KIND_VIDEO = 0x02
 RATE = 16000
 
+REMOTE_HELP = os.environ.get("REMOTE_HELP", "1") != "0"
 SPEECH_RMS = 0.03          # loudness (0-1) that counts as speech
 SPEECH_START_CHUNKS = 3    # 3 x 40 ms of speech starts an utterance
 SILENCE_END_S = 1.0        # older users pause mid-sentence
 MAX_UTTERANCE_S = 15.0
+
+# After deciding a press from the TV picture, ask the user to show the remote and box the
+# exact button on it. Set REMOTE_HELP=0 in backend/.env to skip this.
+REMOTE_LOOK_EVERY_S = 2.0
+REMOTE_LOOK_FOR_S = 30.0
+BUTTON_WORDS = {
+    "up": "the UP arrow of the round navigation pad (D-pad)",
+    "down": "the DOWN arrow of the round navigation pad (D-pad)",
+    "left": "the LEFT arrow of the round navigation pad (D-pad)",
+    "right": "the RIGHT arrow of the round navigation pad (D-pad)",
+    "ok": "the OK / Enter / Select button in the middle of the navigation pad",
+    "back": "the Back / Return button (usually a curved arrow)",
+    "home": "the Home button (usually a little house)",
+}
+LOCATE_PROMPT = """This photo should show a TV remote control held up to a phone camera.
+Find {button}.
+{remote_hint}
+Reply with ONLY JSON:
+{{"remote_visible": true|false, "remote_id": one of the ids below or "unknown",
+  "button_found": true|false,
+  "bbox": [ymin, xmin, ymax, xmax] of that one button, each 0-1000 relative to the photo, or []}}
+Remote ids:
+{catalog}"""
 
 TURN_ADDENDUM = """
 HOW THIS SESSION WORKS (overrides anything above about tools or speaking):
@@ -104,6 +130,9 @@ class TurnGuide:
         self.started_speech = 0.0
         self.lock = asyncio.Lock()
         self.pending = None        # (event_text, audio) waiting while a turn runs
+        self.phase = "tv"          # "tv", or "find_remote" while waiting for the remote in view
+        self.remote_id = None      # which remote (remotes.py) the user has, once recognised
+        self.remote_task = None
         self.noise = 0.01          # background loudness (TV sound, room): low percentile of recent levels
         self.levels = []
 
@@ -136,6 +165,8 @@ class TurnGuide:
                 continue
             payload = json.loads(text)
             kind = payload.get("type")
+            if self.phase == "find_remote" and kind in ("screen_changed", "no_change"):
+                continue  # the camera is moving to the remote, not the TV changing
             if kind == "screen_changed":
                 self.nav.mark_user_acted("screen_changed")
                 self._schedule("[screen changed] The user pressed a button. Look at the new image, "
@@ -175,6 +206,8 @@ class TurnGuide:
             self._schedule("[the user spoke] Listen to the audio.", audio)
 
     def _schedule(self, event: str, audio: bytes = None) -> None:
+        if audio and self.phase == "find_remote":
+            self._stop_remote_search()
         if self.lock.locked():
             self.pending = (event, audio)  # newest wins; it is handled after the running turn
             return
@@ -254,6 +287,86 @@ class TurnGuide:
             seen = self.nav.effective_result
             lead = ("pre_again" if seen == "did_not_move" else "pre_sorry" if seen == "moved_wrong_way"
                     else "pre_good" if seen == "moved_as_expected" else None)
-            await self.send_json({"type": "cue", "press": press, "lead": lead})
+            if REMOTE_HELP and not (step.get("target_type") == "remote_button" and step.get("target_bbox_norm")):
+                self._start_remote_search(step, press, lead)
+            else:
+                await self.send_json({"type": "cue", "press": press, "lead": lead})
         else:
             await self.say(say)
+
+    # ---------- show the button on the remote ----------
+    def _start_remote_search(self, step: dict, press: str, lead) -> None:
+        self._stop_remote_search()
+        self.phase = "find_remote"
+        self.remote_task = asyncio.create_task(self._find_remote(step, press, lead))
+
+    def _stop_remote_search(self) -> None:
+        self.phase = "tv"
+        if self.remote_task and not self.remote_task.done():
+            self.remote_task.cancel()
+        self.remote_task = None
+
+    async def _find_remote(self, step: dict, press: str, lead) -> None:
+        good = {"pre_good": "Good. ", "pre_again": "Let's try again. ", "pre_sorry": "No problem. "}.get(lead, "")
+        await self.say(good + "Now point the camera at your remote control.")
+        await asyncio.sleep(2.5)  # time to turn the phone
+        deadline = time.monotonic() + REMOTE_LOOK_FOR_S
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json", temperature=0,
+            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+        hint = ("The user's remote was recognised before as: " + layout_text(self.remote_id)
+                if self.remote_id else "First recognise which remote this is, then use its layout.")
+        prompt = LOCATE_PROMPT.format(button=BUTTON_WORDS.get(press, press), remote_hint=hint,
+                                      catalog=catalog_text())
+        found = None
+        try:
+            while time.monotonic() < deadline and self.phase == "find_remote":
+                frame = self.frame
+                if frame:
+                    try:
+                        resp = await generate([types.Content(role="user", parts=[
+                            types.Part.from_bytes(data=frame, mime_type="image/jpeg"),
+                            types.Part(text=prompt)])], config, models=turn_models())
+                        out = _parse(resp.text) or {}
+                        box = out.get("bbox")
+                        log.info("remote look: %s", str(out)[:200])
+                        rid = out.get("remote_id")
+                        if out.get("remote_visible") and rid in BY_ID and rid != self.remote_id:
+                            first_time = self.remote_id is None
+                            self.remote_id = rid
+                            self.history.append("The user's remote: " + BY_ID[rid]["name"])
+                            if first_time and rid != "generic_tv":
+                                short = BY_ID[rid]["name"].split(" (")[0].split(" / ")[0]
+                                await self.say("I see your " + short + ".")
+                        if out.get("button_found") and isinstance(box, list) and len(box) == 4:
+                            found = (frame, box)
+                            break
+                    except GeminiError as exc:
+                        log.warning("remote look failed: %s", str(exc)[:150])
+                await asyncio.sleep(REMOTE_LOOK_EVERY_S)
+            if self.phase != "find_remote":
+                return
+            self.phase = "tv"
+            if found:
+                frame, box = found
+                await self.send_json({"type": "step", "step": dict(
+                    step, target_type="remote_button", target_label=press.upper(),
+                    target_bbox_norm=box, focus_bbox_norm=[],
+                    snapshot=base64.b64encode(frame).decode())})
+                await self.send_json({"type": "cue", "press": press, "lead": None})
+            else:
+                await self.say("I could not see the remote, but that's fine.")
+                await self.send_json({"type": "cue", "press": press, "lead": None})
+            self.remote_task = None  # done searching: the reminder below must not be cancelled
+            asyncio.create_task(self._back_to_tv_reminder())
+        except asyncio.CancelledError:
+            pass
+
+    async def _back_to_tv_reminder(self) -> None:
+        await asyncio.sleep(4.0)  # let the press phrase play first
+        if self.phase == "tv":
+            try:
+                await self.say("After you press it, point the camera back at the TV.")
+            except Exception:
+                pass
