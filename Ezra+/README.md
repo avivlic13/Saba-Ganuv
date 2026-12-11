@@ -22,7 +22,7 @@ cd "Ezra+"
 | `/tv/` | האפליקציה (`frontend/tv/`): דף הבית עם כפתור אחד, ואחריו ההדרכה החיה של clearguide-ai |
 | `/ws` | WebSocket ל-Gemini Live (`backend/gemini_session.py`) |
 | `/api/ai` | קריאה ל-Gemini עם טקסט ותמונה (`backend/ai.py`). משמשת גם את מצב התורות |
-| `/api/ai-check` | בדיקה: האם המפתח עובד ואילו מודלים זמינים |
+| `/api/ai-check`, `/api/probe`, `/api/speedtest`, `/api/log` | דפי בדיקה. נפתחים רק עם `?debug=<Debug key>` שמודפס ב-Terminal |
 
 חמשת הנושאים של Ezra (עוקץ, טלפון, קופת חולים, בנק, זכויות) הוסרו מדף הבית בשלב הזה. אב הטיפוס המלא שלהם נמצא ב-`prototype/index.html`.
 

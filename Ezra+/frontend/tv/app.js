@@ -466,6 +466,7 @@ async function start() {
       case "step": onStep(msg.step); break;
       case "cue": playCue(msg.press, msg.lead); break;
       case "thinking": setStatus("רגע, אני חושב…"); break;
+      case "presses": renderPresses(Array(Math.max(1, msg.count || 1)).fill(msg.press)); break;
       case "say": speakFallback(msg.text || ""); if (msg.text) instructionEl.textContent = msg.text; break;
       case "interrupt": stopPlayback(); break;
       case "transcript": console.log(`[${msg.role}]`, msg.text); break;

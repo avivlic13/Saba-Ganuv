@@ -15,7 +15,7 @@ import logging
 import os
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
@@ -55,6 +55,14 @@ def client():
             retry_options=types.HttpRetryOptions(attempts=1),
         ))
     return _client
+
+
+def _debug_allowed(request: Request) -> None:
+    """Debug pages show transcripts and use the API key: only with ?debug=<DEBUG_TOKEN>.
+    start.sh makes a new token each run and prints it in the Terminal."""
+    token = os.environ.get("DEBUG_TOKEN", "")
+    if not token or request.query_params.get("debug") != token:
+        raise HTTPException(404, "Not found")
 
 
 class Msg(BaseModel):
@@ -186,7 +194,8 @@ async def ai(req: AiRequest):
 
 
 @router.get("/api/ai-check")
-async def ai_check():
+async def ai_check(request: Request):
+    _debug_allowed(request)
     """Open /api/ai-check in a browser to see whether the Gemini key and model work."""
     try:
         r = await ai(AiRequest(messages=[Msg(role="user", content='Reply with the JSON {"ok": true}')]))
@@ -207,7 +216,8 @@ async def ai_check():
 
 
 @router.get("/api/log")
-async def log_tail(lines: int = 80):
+async def log_tail(request: Request, lines: int = 80):
+    _debug_allowed(request)
     """Last lines of logs/server.log, for debugging from a phone or browser."""
     from pathlib import Path
     path = Path(__file__).resolve().parent.parent / "logs" / "server.log"
@@ -224,7 +234,8 @@ async def log_tail(lines: int = 80):
 
 
 @router.get("/api/speedtest")
-async def speedtest():
+async def speedtest(request: Request):
+    _debug_allowed(request)
     """Time one small request per model (thinking off, 20 s limit). Open in a browser."""
     import asyncio
     import time
@@ -261,7 +272,9 @@ async def speedtest():
 
 
 @router.get("/api/probe")
-async def probe(model: str, thinking: str = "0", json_mode: int = 1, image: int = 0, timeout: int = 30):
+async def probe(request: Request, model: str, thinking: str = "0", json_mode: int = 1, image: int = 0,
+                timeout: int = 30):
+    _debug_allowed(request)
     """One timed test call. thinking: "0" (off), "none" (model default), "low"/"high" (level).
     Lets us find a working model and setting without restarting the server."""
     import asyncio

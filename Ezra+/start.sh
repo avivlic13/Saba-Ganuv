@@ -34,6 +34,8 @@ CF=$(command -v cloudflared || echo bin/cloudflared)
 
 # 4. Server + tunnel
 mkdir -p logs
+# Debug pages (/api/log, /api/probe ...) need this key; a new one each run.
+export DEBUG_TOKEN=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 10)
 (cd backend && ../.venv/bin/uvicorn main:app --port 8000 > ../logs/uvicorn.out 2>&1) &
 SERVER=$!
 trap 'kill $SERVER $TUNNEL 2>/dev/null' EXIT
@@ -52,6 +54,7 @@ echo " On this Mac:     http://localhost:8000"
 echo " Phone / friends: ${URL:-(tunnel failed - see logs/tunnel.out)}"
 echo " Live TV help:    ${URL:-...}/tv/"
 echo " Keep this window open. Ctrl+C to stop."
+echo " Debug key:       $DEBUG_TOKEN"
 echo "=============================================="
 if [ -n "$URL" ]; then
   echo " Scan with the phone camera to open Ezra+:"

@@ -31,7 +31,7 @@ from google.genai import types
 from ai import GeminiError, generate, turn_models
 from prompts import SYSTEM_INSTRUCTION
 from remotes import BY_ID, catalog_text, layout_text
-from step_validator import PHRASES, NavTracker
+from step_validator import MOVE, PHRASES, NavTracker
 
 log = logging.getLogger("clearguide")
 
@@ -39,14 +39,18 @@ KIND_AUDIO = 0x01
 KIND_VIDEO = 0x02
 RATE = 16000
 
-REMOTE_HELP = os.environ.get("REMOTE_HELP", "1") != "0"
+# The remote is shown only when the user asks where a button is (REMOTE_HELP=always: every press).
+REMOTE_HELP = os.environ.get("REMOTE_HELP", "ask")
+RETRIES = 4
+RETRY_WAIT_S = [1.5, 3.0, 5.0]
+MAX_REPEAT = 6  # "press left 3 times": at most this many in one instruction
 SPEECH_RMS = 0.03          # loudness (0-1) that counts as speech
 SPEECH_START_CHUNKS = 3    # 3 x 40 ms of speech starts an utterance
 SILENCE_END_S = 1.0        # older users pause mid-sentence
 MAX_UTTERANCE_S = 15.0
 
 # After deciding a press from the TV picture, ask the user to show the remote and box the
-# exact button on it. Set REMOTE_HELP=0 in backend/.env to skip this.
+# exact button on it (when the user asks where a button is).
 REMOTE_LOOK_EVERY_S = 2.0
 REMOTE_LOOK_FOR_S = 30.0
 TV_CHECK_AFTER_S = 12.0
@@ -76,6 +80,7 @@ sometimes the user's speech as audio or an event like "[screen changed]". Reply 
 JSON object:
 {"heard": "what the user said, or empty",
  "say": "what to tell the user in 1-2 short sentences, or empty",
+ "show_on_remote": true only when the user asks where a button is on the remote,
  "step": null or an object with these fields: detected_platform, goal, subtask,
    subtask_number, total_subtasks, previous_press_result (first_step | moved_as_expected |
    did_not_move | moved_wrong_way | new_screen), target_type (tv_ui_element | remote_button |
@@ -92,8 +97,12 @@ Use "say" also for greetings, questions about the goal, asking to point the phon
 and "All done!" (with next_press "none" and target_type "none").
 target_type is "tv_ui_element" for something on the TV screen; never draw a box on the TV for a
 remote button.
-THE LOOP: you see the TV, choose one press; the app shows that button on the remote; the user
-presses it and points the camera back at the TV; you see the TV again and choose the next press.
+THE LOOP: the camera looks at the TV. You choose the next press; the user presses it; you see
+the TV again and choose the next one. If the same arrow is needed several times in a row (the
+target is 3 items to the left), the app tells the user how many times to press it.
+If the user asks WHERE a button is on the remote ("where is the home button?", "which one?"),
+set "show_on_remote": true; the app then asks them to point the camera at the remote and
+circles the button. Do not set it otherwise.
 Always judge progress from what the TV shows NOW. The goal is reached only when you can SEE the
 result on the TV (for "open YouTube": YouTube's own home screen with its logo and video rows is
 open). Only then set next_press "none", target_type "none" and say "All done! <what is now on
@@ -148,6 +157,7 @@ class TurnGuide:
         self.phase = "tv"          # "tv", or "find_remote" while waiting for the remote in view
         self.remote_id = None      # which remote (remotes.py) the user has, once recognised
         self.remote_task = None
+        self.last_told = None      # (step, press, count) of the latest instruction
         self.tv_check_task = None  # backup: look at the TV even if the phone misses the change
         self.noise = 0.01          # background loudness (TV sound, room): low percentile of recent levels
         self.levels = []
@@ -269,12 +279,19 @@ class TurnGuide:
         t0 = time.monotonic()
         if audio:
             await self.send_json({"type": "thinking"})
-        try:
-            resp = await generate([types.Content(role="user", parts=parts)], config, models=turn_models())
-        except GeminiError as exc:
-            log.warning("turn: Gemini error %s", str(exc)[:200])
-            await self.say("Sorry, I am a bit busy. Please try again in a moment."
-                           if exc.rate_limited else "Sorry, something went wrong. Please try again.")
+        resp = None
+        for attempt in range(RETRIES):
+            try:
+                resp = await generate([types.Content(role="user", parts=parts)], config, models=turn_models())
+                break
+            except GeminiError as exc:
+                # Never tell the user the service is busy: keep "thinking" and try again quietly.
+                log.warning("turn: Gemini error (attempt %d): %s", attempt + 1, str(exc)[:200])
+                await self.send_json({"type": "thinking"})
+                await asyncio.sleep(RETRY_WAIT_S[min(attempt, len(RETRY_WAIT_S) - 1)])
+        if resp is None:
+            if audio:  # only after all retries; sounds like a normal conversation
+                await self.say("I didn't quite catch that. Could you say it again?")
             return
         out = _parse(resp.text) or {}
         log.info("turn answered in %.1fs: %s", time.monotonic() - t0, str(out)[:300])
@@ -314,18 +331,43 @@ class TurnGuide:
             seen = self.nav.effective_result
             lead = ("pre_again" if seen == "did_not_move" else "pre_sorry" if seen == "moved_wrong_way"
                     else "pre_good" if seen == "moved_as_expected" else None)
-            if REMOTE_HELP:  # always on the remote itself: a box drawn on the TV picture misleads
-                self._start_remote_search(step, press, lead)
+            count = self._repeat_count(press)
+            self.last_told = (step, press, count)
+            want_remote = REMOTE_HELP == "always" or (bool(out.get("show_on_remote")) and heard)
+            if want_remote:
+                self._start_remote_search(step, press, lead, count)
             else:
-                await self.send_json({"type": "cue", "press": press, "lead": lead})
+                await self._tell_press(press, lead, count)
         else:
             await self.say(say)
 
+    def _repeat_count(self, press: str) -> int:
+        """How many times to press this arrow, from the tracker's measured distance."""
+        rem = self.nav.remaining
+        if press not in MOVE or not rem:
+            return 1
+        rows, cols = rem
+        n = abs(rows) if press in ("up", "down") else abs(cols)
+        n = max(1, min(n, MAX_REPEAT))
+        if n > 1:
+            # The phone will see the result of all n presses at once; let the tracker measure
+            # afresh next time instead of counting one press.
+            self.nav._reset()
+        return n
+
+    async def _tell_press(self, press: str, lead, count: int) -> None:
+        if count <= 1:
+            await self.send_json({"type": "cue", "press": press, "lead": lead})
+            return
+        good = {"pre_good": "Good. ", "pre_again": "Let's try again. ", "pre_sorry": "No problem. "}.get(lead, "")
+        await self.send_json({"type": "presses", "press": press, "count": count})
+        await self.say(f"{good}Press {press} {count} times.")
+
     # ---------- show the button on the remote ----------
-    def _start_remote_search(self, step: dict, press: str, lead) -> None:
+    def _start_remote_search(self, step: dict, press: str, lead, count: int = 1) -> None:
         self._stop_remote_search()
         self.phase = "find_remote"
-        self.remote_task = asyncio.create_task(self._find_remote(step, press, lead))
+        self.remote_task = asyncio.create_task(self._find_remote(step, press, lead, count))
 
     def _stop_remote_search(self) -> None:
         self.phase = "tv"
@@ -333,9 +375,9 @@ class TurnGuide:
             self.remote_task.cancel()
         self.remote_task = None
 
-    async def _find_remote(self, step: dict, press: str, lead) -> None:
+    async def _find_remote(self, step: dict, press: str, lead, count: int = 1) -> None:
         good = {"pre_good": "Good. ", "pre_again": "Let's try again. ", "pre_sorry": "No problem. "}.get(lead, "")
-        await self.say(good + "Now point the camera at your remote control.")
+        await self.say(good + "Point the camera at your remote control, and I'll show you the button.")
         await asyncio.sleep(2.5)  # time to turn the phone
         deadline = time.monotonic() + REMOTE_LOOK_FOR_S
         config = types.GenerateContentConfig(
@@ -382,10 +424,10 @@ class TurnGuide:
                     step, target_type="remote_button", target_label=press.upper(),
                     target_bbox_norm=box, focus_bbox_norm=[],
                     frame_age_ms=int((time.monotonic() - frame_t) * 1000))})
-                await self.send_json({"type": "cue", "press": press, "lead": None})
+                await self._tell_press(press, None, count)
             else:
                 await self.say("I could not see the remote, but that's fine.")
-                await self.send_json({"type": "cue", "press": press, "lead": None})
+                await self._tell_press(press, None, count)
             self.remote_task = None  # done searching: the reminder below must not be cancelled
             asyncio.create_task(self._back_to_tv_reminder())
         except asyncio.CancelledError:
@@ -395,7 +437,7 @@ class TurnGuide:
         await asyncio.sleep(4.0)  # let the press phrase play first
         if self.phase == "tv":
             try:
-                await self.say("After you press it, point the camera back at the TV.")
+                await self.say("Then point the camera back at the TV.")
             except Exception:
                 return
             # Usually the phone notices the camera turning back to the TV and sends
