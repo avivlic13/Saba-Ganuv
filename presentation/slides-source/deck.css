@@ -1,0 +1,86 @@
+:root {
+  --ink: #1E2A33;
+  --soft: #4A5560;
+  --muted: #646A6F;
+  --teal: #0D5C63;
+  --teal-light: #CFE3E1;
+  --orange: #F2A541;
+  --orange-pale: #F8E3C2;
+  --cream: #F4EEE3;
+  --sand: #EAE1D2;
+  --paper: #FBF8F2;
+  --red: #A3261F;
+  --red-pale: #F3D9D3;
+  --on-dark: #F4EEE3;
+  --on-dark-soft: #BFD8D5;
+}
+
+section {
+  padding: 128px;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: 'Nunito Sans', Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+section.alt { background: var(--sand); }
+section.dark { background: var(--teal); color: var(--on-dark); }
+section.has-src { padding: 128px 128px 160px; }
+
+h1, h2, h3 { font-family: 'Rubik', Arial, sans-serif; margin: 0; }
+h1 { font-size: 160px; font-weight: 700; line-height: 1; letter-spacing: -2px; }
+h2 { font-size: 64px; font-weight: 600; line-height: 1.1; color: var(--ink); }
+h3 { font-size: 40px; font-weight: 600; line-height: 1.15; color: var(--ink); }
+p, li { margin: 0; font-size: 30px; line-height: 1.4; color: var(--soft); }
+
+.eyebrow { font-size: 24px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--teal); }
+.dark .eyebrow { color: var(--orange); }
+.dark h1, .dark h2, .dark h3 { color: var(--on-dark); }
+.dark p { color: var(--on-dark-soft); }
+.lead { font-size: 40px; line-height: 1.3; color: var(--soft); }
+.small { font-size: 24px; color: var(--muted); }
+
+.head { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; gap: 32px; }
+.col { display: flex; flex-direction: column; gap: 24px; }
+.grow { flex: 1; }
+
+.card { background: var(--paper); border-radius: 24px; padding: 40px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.card.teal { background: var(--teal); }
+.card.teal h3, .card.teal .num { color: var(--on-dark); }
+.card.teal p { color: var(--on-dark-soft); }
+.card.orange { background: var(--orange-pale); }
+.card.red { background: var(--red-pale); }
+
+.num { font-family: 'Rubik', Arial, sans-serif; font-size: 160px; font-weight: 700; line-height: 1; color: var(--teal); }
+.num-md { font-family: 'Rubik', Arial, sans-serif; font-size: 64px; font-weight: 700; line-height: 1; color: var(--teal); }
+.card.red .num, .card.red .num-md { color: var(--red); }
+
+.chip { align-self: flex-start; background: var(--orange); color: var(--ink); font-size: 24px; font-weight: 700; padding: 8px 20px; border-radius: 999px; }
+.chip.teal { background: var(--teal-light); color: var(--teal); }
+
+.phone { border-radius: 40px; border: 10px solid var(--ink); object-fit: cover; object-position: top; background: var(--paper); }
+
+.source { position: absolute; left: 128px; bottom: 64px; width: 1664px; font-size: 24px; color: var(--muted); }
+.dark .source { color: var(--on-dark-soft); }
+
+table { border-collapse: collapse; width: 100%; }
+th { font-family: 'Rubik', Arial, sans-serif; font-size: 24px; font-weight: 600; text-align: left; color: var(--teal); padding: 14px 16px; border-bottom: 3px solid var(--teal); }
+td { font-size: 24px; color: var(--ink); padding: 14px 16px; border-bottom: 1px solid #D5CBB9; vertical-align: top; }
+tr.us td { background: var(--orange-pale); font-weight: 700; }
+
+.step { width: 64px; height: 64px; border-radius: 32px; background: var(--orange); color: var(--ink); font-family: 'Rubik', Arial, sans-serif; font-size: 32px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.bar-track { height: 400px; display: flex; align-items: flex-end; gap: 48px; border-bottom: 3px solid var(--ink); }
+.bar { width: 200px; border-radius: 16px 16px 0 0; background: var(--teal); }
+.bar.pale { background: var(--orange); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise 0.6s ease-out both; }
+.d1 { animation-delay: 0.15s; }
+.d2 { animation-delay: 0.3s; }
+.d3 { animation-delay: 0.45s; }
+table.tight td { padding: 10px 16px; }
+table.tight th { padding: 10px 16px; }
+.bubble, .dark .bubble { background: var(--paper); color: var(--ink); border-radius: 24px 24px 24px 6px; padding: 14px 24px; font-size: 28px; line-height: 1.35; }
+.bubble.done, .dark .bubble.done { background: var(--orange); }

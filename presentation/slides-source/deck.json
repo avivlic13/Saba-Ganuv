@@ -1,0 +1,84 @@
+{
+  "v": 5,
+  "attachments": {},
+  "cover": "cover",
+  "createdOnFiles": {
+    "at": "2026-12-10T21:38:56Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "faces": {
+    "nunito-sans": {
+      "family": "Nunito Sans",
+      "href": "https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&display=swap"
+    },
+    "rubik": {
+      "family": "Rubik",
+      "href": "https://fonts.googleapis.com/css2?family=Rubik:wght@400..700&display=swap"
+    }
+  },
+  "format": {
+    "shared": [
+      "project/deck.css"
+    ],
+    "v": 1
+  },
+  "lists": "css",
+  "order": [
+    "cover",
+    "problem",
+    "evidence",
+    "ezraplus",
+    "different",
+    "market",
+    "growth",
+    "persona",
+    "competition",
+    "advantage",
+    "model",
+    "breakeven",
+    "risks",
+    "team",
+    "thanks"
+  ],
+  "sections": {
+    "s1": {
+      "description": "Ezra: a patient AI helper that lets older adults solve tech problems on their own.",
+      "start": "cover"
+    },
+    "s2": {
+      "description": "The problem: older Israelis are online but stuck, and scammers exploit the gap.",
+      "start": "problem"
+    },
+    "s3": {
+      "before": null,
+      "description": "The solution: how Ezra works and what makes it different.",
+      "start": "ezraplus"
+    },
+    "s4": {
+      "description": "The market: size, growth and what it means for Ezra.",
+      "start": "market"
+    },
+    "s5": {
+      "description": "The customer: the senior who uses Ezra and the family member who buys it.",
+      "start": "persona"
+    },
+    "s6": {
+      "description": "The competition and Ezra’s relative advantage.",
+      "start": "competition"
+    },
+    "s7": {
+      "description": "Business model and break-even.",
+      "start": "model"
+    },
+    "s8": {
+      "description": "Risks and how we manage them.",
+      "start": "risks"
+    },
+    "s9": {
+      "description": "The team and closing.",
+      "start": "team"
+    }
+  },
+  "title": "Ezra – Final project presentation"
+}

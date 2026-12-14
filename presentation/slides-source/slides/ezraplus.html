@@ -1,0 +1,36 @@
+<section id="ezraplus" class="dark" style="flex-direction:row; gap:96px; align-items:flex-start">
+<div class="col grow" style="gap:32px">
+<div class="head">
+<p class="eyebrow">Ezra+ · working app</p>
+<h2>Ezra+ for TV: point, listen, press</h2>
+</div>
+<div class="row rise" style="gap:28px; align-items:flex-start"><div class="step">1</div><div class="col" style="gap:8px"><h3>Say what you want</h3><p>Point the phone at the TV: “Turn on subtitles”.</p></div></div>
+<div class="row rise d1" style="gap:28px; align-items:flex-start"><div class="step">2</div><div class="col" style="gap:8px"><h3>Ezra picks one press</h3><p>AI reads the TV; a checker confirms the direction.</p></div></div>
+<div class="row rise d2" style="gap:28px; align-items:flex-start"><div class="step">3</div><div class="col" style="gap:8px"><h3>Find it on your remote</h3><p>Ezra recognises the remote and boxes the button.</p></div></div>
+<div class="row rise d3" style="gap:28px; align-items:flex-start"><div class="step">4</div><div class="col" style="gap:8px"><h3>Back to the TV</h3><p>It checks what changed, until it sees the result.</p></div></div>
+<p class="chip">Runs on any phone from a link · guidance in English for now</p>
+</div>
+<div class="col rise d1" style="width:520px; flex-shrink:0; background:#1E2A33; border-radius:40px; padding:40px 32px; gap:20px">
+<p class="small" style="color:#BFD8D5">What the user hears</p>
+<p class="bubble">“Press Home.”</p>
+<p class="bubble">“Now point the camera at your remote control.”</p>
+<p class="bubble">“I see your Samsung Smart Remote.”</p>
+<p class="bubble">“Press left 3 times.”</p>
+<p class="bubble done">“All done! YouTube is open.”</p>
+</div>
+<aside>Ezra+ is the working app Aviv built on top of the live TV guidance in our repo (clearguide-ai). It does one thing for now: help with the TV through the phone camera.
+
+How it works:
+1. The user opens a link on the phone, points the camera at the TV and says what they want, for example “Turn on subtitles” or “Open YouTube”.
+2. The AI looks at the TV screen and chooses one press. A navigation checker measures where the highlight is and where the target is, and confirms or corrects the arrow direction, so a light model doesn’t decide it alone. When the same arrow is needed several times, Ezra says it at once: “Press left 3 times”.
+3. Ezra asks the user to point the camera at the remote, recognises which remote it is (Samsung, LG Magic, Google and Android TV, Apple TV, Fire TV, the yes, HOT, Cellcom and Partner boxes, or a basic remote), draws a box around the right button and says which one to press.
+4. The user points back at the TV. Ezra checks what changed on screen and picks the next press. It says “All done!” only when it actually sees the result, for example the YouTube home screen.
+
+The user can also ask questions in their own words (“where is the home button?”) and hear the answer aloud.
+
+The phrases on the right are ones the app says in our tests. The AI model we chose after measuring answers in about 1 to 2 seconds.
+
+Where it stands: Aviv has tested it on a phone; the guidance is still in English, and Hebrew is next. The five Ezra topics (scams, phone, health fund, bank, rights) are still in the full prototype (prototype/index.html).
+
+Demo option: run Ezra+ on a laptop (start.sh in the Ezra+ folder), scan the QR code it prints with a phone, and open YouTube on a TV in the room.</aside>
+</section>
