@@ -27,30 +27,25 @@ And the root cause, dependence: in a Pew survey, about three-quarters of America
 
 Our own validation: [add our interviews/survey here if we run them, e.g. “we spoke with __ seniors and __ adult children”].
 
-## 4. Ezra: a patient helper in your pocket
+## 4. Ezra+ for TV: point, listen, press
 
-Our solution is Ezra, an app that turns any tech problem into short, patient steps.
+Ezra+ is the working app Aviv built on top of the live TV guidance in our repo (clearguide-ai). It does one thing for now: help with the TV through the phone camera.
 
 How it works:
-1. Ask your way: choose a topic (phone, health fund, bank, National Insurance, scams), or just say or type the problem. You can photograph the screen and Ezra looks at it.
-2. One step at a time: Ezra gives one instruction per screen, in big text, and can read it aloud. If something doesn’t work, “I am stuck” offers: explain it another way, take a photo of what I see now, I pressed and nothing happened, or start again.
-3. Check before you tap: paste or photograph a message and get red, yellow or green, with the reasons and what to do now.
+1. The user opens a link on the phone, points the camera at the TV and says what they want, for example “Turn on subtitles” or “Open YouTube”.
+2. The AI looks at the TV screen and chooses one press. A navigation checker measures where the highlight is and where the target is, and confirms or corrects the arrow direction, so a light model doesn’t decide it alone. When the same arrow is needed several times, Ezra says it at once: “Press left 3 times”.
+3. Ezra asks the user to point the camera at the remote, recognises which remote it is (Samsung, LG Magic, Google and Android TV, Apple TV, Fire TV, the yes, HOT, Cellcom and Partner boxes, or a basic remote), draws a box around the right button and says which one to press.
+4. The user points back at the TV. Ezra checks what changed on screen and picks the next press. It says “All done!” only when it actually sees the result, for example the YouTube home screen.
 
-How it solves the problem: the senior does the task themselves, so they gain independence instead of depending on a relative, and they get a safe second opinion before acting on a suspicious message. The screen on the right is from our prototype.
+The user can also ask questions in their own words (“where is the home button?”) and hear the answer aloud.
 
-## 5. From “help!” to “I did it” in three moves
+The phrases on the right are ones the app says in our tests. The AI model we chose after measuring answers in about 1 to 2 seconds.
 
-A walk through the prototype.
+Where it stands: Aviv has tested it on a phone; the guidance is still in English, and Hebrew is next. The five Ezra topics (scams, phone, health fund, bank, rights) are still in the full prototype (prototype/index.html).
 
-Step 1: the home screen offers five everyday topics: real or a scam, my phone, health fund, bank and payments, National Insurance and rights. Or the user simply speaks, types, or takes a photo of the screen.
+Demo option: run Ezra+ on a laptop (start.sh in the Ezra+ folder), scan the QR code it prints with a phone, and open YouTube on a TV in the room.
 
-Step 2: an AI vision model reads the question and the photo and writes a short plan. The app checks each step before showing it and phrases it in fixed, simple wording, so the senior never gets a wall of text. In our TV prototype the same loop checks, after every press, what actually changed on screen.
-
-Step 3: for a suspicious message the answer is a traffic light (red, yellow, green), the reasons and what to do now. The example on screen is the common “your parcel is delayed, pay ₪4.90” SMS. Every solved problem is saved on the phone (without the photos) so the user can repeat it alone next time.
-
-Demo option: open the prototype file (prototype/index.html in our repo) and show the “Suspicious message” and “Bigger text” examples, which work without AI.
-
-## 6. Built for older adults, not adapted for them
+## 5. Built for older adults, not adapted for them
 
 What is distinctive about Ezra compared with what exists today:
 
@@ -59,9 +54,9 @@ What is distinctive about Ezra compared with what exists today:
 3. Scam check built in: the same app that helps with WhatsApp also says whether a message is a scam and what to do.
 4. Speaks their language: Hebrew, Arabic, Russian and English. That matters in Israel, where a large share of older adults are Russian or Arabic speakers and about a quarter read Hebrew poorly.
 5. Safe by design: Ezra only explains. It never asks for passwords, codes or card numbers and never acts on the user’s behalf, which also makes it hard for scammers to impersonate.
-6. Next step, Ezra for TV: a second prototype in our repo guides the user through TV menus (subtitles, menu language, YouTube) one remote press at a time, checking the screen with the camera after each press.
+6. Already working, Ezra+ for TV: a working app in our repo guides the user through TV menus (subtitles, YouTube) one remote press at a time. It also finds the button on the user’s own remote and boxes it, and checks the TV screen with the camera after each press.
 
-## 7. Israel first: older adults online, and their families
+## 6. Israel first: older adults online, and their families
 
 Market definition: Israelis aged 65+ who use the internet, and the adult children who pay to help them. Organisations that serve these seniors (health funds, banks, municipalities) are a second, B2B channel.
 
@@ -74,7 +69,7 @@ The SOM uses lower B2B seat prices (₪8 a month), which is why it is not simply
 
 Beyond Israel, the same product works in any country with an ageing, multilingual population; Russian and Arabic are already in the prototype.
 
-## 8. A growing market, and a faster-growing problem
+## 7. A growing market, and a faster-growing problem
 
 Growth information (CAGR = compound annual growth rate, which we calculated from each source’s start and end values):
 
@@ -85,7 +80,7 @@ Growth information (CAGR = compound annual growth rate, which we calculated from
 
 What it means for Ezra: a steady, predictable user base, and a pain that is getting worse quickly, which justifies paying for prevention.
 
-## 9. One user, one buyer
+## 8. One user, one buyer
 
 Primary target audience: Israelis aged 65 to 85 who already own a smartphone and use WhatsApp, but still need help with apps and services, especially speakers of Russian, Arabic and Hebrew. The paying customer is usually their adult child, aged 40 to 60.
 
@@ -96,7 +91,7 @@ Buyer: Dana, 47, her daughter, in Tel Aviv. Works full time and gets about three
 
 How Ezra meets their needs: Miriam gets help in her own language, at her pace, plus a scam check. Dana saves time and worry. [Replace or support with our own interview quotes.]
 
-## 10. How seniors get help today
+## 9. How seniors get help today
 
 Direct competitors and the alternatives seniors use today.
 
@@ -109,7 +104,7 @@ Direct competitors and the alternatives seniors use today.
 
 Ezra combines what the others do separately: a guide built for seniors, step-by-step help, a scam check and availability at any hour, at a price below one technician visit.
 
-## 11. Where we win, and where others are stronger
+## 10. Where we win, and where others are stronger
 
 Our relative advantage: Ezra is the only option we found that puts patient step-by-step guidance and a scam check in one product built for older adults, natively in Hebrew, Arabic and Russian. It teaches rather than fixes, so the senior becomes more independent over time, and a month of Ezra costs less than one hour of a remote technician.
 
@@ -119,7 +114,7 @@ Where competitors are stronger, honestly:
 • Big tech AI and security companies (Bitdefender, Google, OpenAI) have stronger models and scam databases. We build on top of such models; our edge is the senior-first experience and local language and partnerships.
 • Technicians can fix hardware in person, which an app can’t.
 
-## 12. Free for seniors, paid by families and institutions
+## 11. Free for seniors, paid by families and institutions
 
 How we create and deliver value: an app (Android, iPhone and web) that solves the senior’s problem in minutes, at any hour, in their language. The family gets peace of mind; institutions get fewer support calls and fewer fraud cases.
 
@@ -130,7 +125,7 @@ Who pays, for what, and how:
 
 Main revenue sources: family subscriptions and B2B licenses. Main costs: AI model usage (about ₪3 per active user a month in our model), salaries, marketing to adult children, cloud, support and privacy compliance.
 
-## 13. Monthly break-even in month 21
+## 12. Monthly break-even in month 21
 
 Main figures and assumptions (our model, monthly, NIS, excluding VAT):
 
@@ -153,31 +148,31 @@ Result
 • By month 36 the run-rate is about ₪275k a month in revenue against about ₪187k in costs.
 • Sensitivity: without B2B, families alone would need about 3,125 paying customers just to cover the fixed costs (75,000 ÷ 24); B2B is what makes break-even reachable in under two years.
 
-## 14. What could slow us down, and what we do about it
+## 13. What could slow us down, and what we do about it
 
 Main risks, their potential impact and how we manage them:
 
-1. The AI gives a wrong instruction (high impact): the senior gets stuck or, worse, loses trust. Mitigation: our prototypes already check each step before showing it (in the TV version, a navigation checker corrects the model’s suggested press); we will build verified guides for the most common tasks; the “I am stuck” path; and Ezra never acts for the user.
+1. The AI gives a wrong instruction (high impact): the senior gets stuck or, worse, loses trust. Mitigation: our prototypes already check each step before showing it (in Ezra+, a navigation checker corrects the model’s suggested press, and Ezra+ says “All done” only when it sees the result on the TV); we will build verified guides for the most common tasks; the “I am stuck” path; and Ezra never acts for the user.
 2. Privacy (high impact): screenshots can contain personal or financial data, and a leak would end the venture. Mitigation: photos aren’t stored, the app tells users to cover codes and card numbers, and we design for Israel’s privacy law with legal review before launch.
 3. Seniors don’t adopt the app (medium): growth is slower than planned. Mitigation: acquisition through adult children and institutions the senior already trusts; voice, large text, four languages.
 4. Slow B2B sales (medium): health funds and banks have long procurement cycles, which pushes break-even later. Mitigation: start with families, run small municipal pilots, and keep a families-only path (about 3,125 paying families would cover fixed costs).
-5. AI costs rise (medium): margins shrink. Mitigation: smaller models for simple steps and reuse of answers to repeat questions.
+5. AI costs rise (medium): margins shrink. Mitigation: smaller models for simple steps and reuse of answers to repeat questions. Ezra+ already runs on a light, fast model, and when one model is busy or out of quota it moves to the next one.
 6. A big player copies us (medium). Mitigation: partner instead of competing, and move faster on the senior experience and local languages.
 
-## 15. Four founders, one prototype already working
+## 14. Four founders, two prototypes already working
 
 [Fill in each member’s full name and role: CEO, CTO, CMO or CFO.]
 
 Suggested way to present each person: role, one relevant skill or experience, and one concrete contribution to Ezra so far (for example: built the prototype, ran the market research, built the financial model, designed the user experience).
 
-What we already have: a working prototype of the Ezra app in four languages, and a second prototype that guides a user through TV menus with the phone camera.
+What we already have: a working prototype of the Ezra app in four languages, and Ezra+, a working app that guides a user through TV menus with the phone camera and finds the right button on their remote.
 
 Expertise the team still needs:
 • A gerontology or UX researcher who works with older adults, to test with real users.
 • B2B sales experience with health funds, banks and municipalities.
 • An advisor on fraud prevention or cyber security.
 
-## 16. Questions?
+## 15. Questions?
 
 Thank you for listening. To sum up: older adults are online but not independent, scammers exploit that gap, and Ezra closes it with patient, step-by-step help and a scam check, in their own language. Families and institutions pay; seniors use it free. We expect monthly break-even around month 21.
 
