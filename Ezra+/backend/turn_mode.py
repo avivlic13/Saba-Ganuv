@@ -29,7 +29,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
 
 from ai import GeminiError, generate, turn_models
-from prompts import SYSTEM_INSTRUCTION
+import appliances
+import lang as languages
+from prompts import build_system_instruction
 from remotes import BY_ID, catalog_text, layout_text
 from step_validator import MOVE, PHRASES, NavTracker
 
@@ -54,15 +56,7 @@ MAX_UTTERANCE_S = 15.0
 REMOTE_LOOK_EVERY_S = 2.0
 REMOTE_LOOK_FOR_S = 30.0
 TV_CHECK_AFTER_S = 12.0
-BUTTON_WORDS = {
-    "up": "the UP arrow of the round navigation pad (D-pad)",
-    "down": "the DOWN arrow of the round navigation pad (D-pad)",
-    "left": "the LEFT arrow of the round navigation pad (D-pad)",
-    "right": "the RIGHT arrow of the round navigation pad (D-pad)",
-    "ok": "the OK / Enter / Select button in the middle of the navigation pad",
-    "back": "the Back / Return button (usually a curved arrow)",
-    "home": "the Home button (usually a little house)",
-}
+# Button descriptions for finding a press on the remote: appliances/tv.py "locate_words".
 LOCATE_PROMPT = """This photo should show a TV remote control held up to a phone camera.
 Find {button}.
 {remote_hint}
@@ -140,9 +134,14 @@ def _parse(text: str):
 
 
 class TurnGuide:
-    def __init__(self, ws: WebSocket, nav: NavTracker):
+    def __init__(self, ws: WebSocket, nav: NavTracker, lang: str = "en", appliance: str = appliances.DEFAULT):
         self.ws = ws
         self.nav = nav
+        self.lang = languages.get(lang)
+        self.profile = appliances.get(appliance)
+        self.texts = languages.LANGS[self.lang]["say"]
+        self.phrases = self.profile["phrases"].get(self.lang) or self.profile["phrases"]["en"]
+        self.system = build_system_instruction(self.profile["id"], self.lang) + TURN_ADDENDUM
         self.frame = None
         self.frame_t = 0.0
         self.history = []          # short text log of earlier turns, for context
@@ -171,9 +170,9 @@ class TurnGuide:
             await self.send_json({"type": "transcript", "role": "assistant", "text": text})
 
     async def run(self) -> None:
-        log.info("Turn mode: no Live model for this key, using regular Gemini calls")
+        log.info("Turn mode (lang=%s, appliance=%s)", self.lang, self.profile["id"])
         await self.send_json({"type": "status", "status": "ready"})
-        await self.say("Hello! Point your phone at the TV, and tell me what you would like to do.")
+        await self.say(self.texts["hello"])
         while True:
             msg = await self.ws.receive()
             if msg["type"] == "websocket.disconnect":
@@ -268,7 +267,7 @@ class TurnGuide:
             parts.append(types.Part.from_bytes(data=_wav(audio), mime_type="audio/wav"))
         parts.append(types.Part(text=event))
         config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION + TURN_ADDENDUM,
+            system_instruction=self.system,
             response_mime_type="application/json",
             temperature=0.3,
             # A remote-control step needs speed more than deep reasoning. (thinking_budget=0 is
@@ -293,7 +292,7 @@ class TurnGuide:
                 await asyncio.sleep(RETRY_WAIT_S[min(attempt, len(RETRY_WAIT_S) - 1)])
         if resp is None:
             if audio:  # only after all retries; sounds like a normal conversation
-                await self.say("I didn't quite catch that. Could you say it again?")
+                await self.say(self.texts["again"])
             return
         out = _parse(resp.text) or {}
         log.info("turn answered in %.1fs: %s", time.monotonic() - t0, str(out)[:300])
@@ -357,13 +356,16 @@ class TurnGuide:
             self.nav._reset()
         return n
 
+    def _lead_text(self, lead) -> str:
+        return (self.phrases.get(lead, "") + " ") if lead else ""
+
     async def _tell_press(self, press: str, lead, count: int) -> None:
         if count <= 1:
             await self.send_json({"type": "cue", "press": press, "lead": lead})
             return
-        good = {"pre_good": "Good. ", "pre_again": "Let's try again. ", "pre_sorry": "No problem. "}.get(lead, "")
+        words = self.profile["press_words"].get(self.lang, self.profile["press_words"]["en"])
         await self.send_json({"type": "presses", "press": press, "count": count})
-        await self.say(f"{good}Press {press} {count} times.")
+        await self.say(self._lead_text(lead) + self.texts["press_n"].format(press=words.get(press, press), n=count))
 
     # ---------- show the button on the remote ----------
     def _start_remote_search(self, step: dict, press: str, lead, count: int = 1) -> None:
@@ -378,8 +380,7 @@ class TurnGuide:
         self.remote_task = None
 
     async def _find_remote(self, step: dict, press: str, lead, count: int = 1) -> None:
-        good = {"pre_good": "Good. ", "pre_again": "Let's try again. ", "pre_sorry": "No problem. "}.get(lead, "")
-        await self.say(good + "Point the camera at your remote control, and I'll show you the button.")
+        await self.say(self._lead_text(lead) + self.texts["point_remote"])
         await asyncio.sleep(2.5)  # time to turn the phone
         deadline = time.monotonic() + REMOTE_LOOK_FOR_S
         config = types.GenerateContentConfig(
@@ -388,7 +389,7 @@ class TurnGuide:
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         hint = ("The user's remote was recognised before as: " + layout_text(self.remote_id)
                 if self.remote_id else "First recognise which remote this is, then use its layout.")
-        prompt = LOCATE_PROMPT.format(button=BUTTON_WORDS.get(press, press), remote_hint=hint,
+        prompt = LOCATE_PROMPT.format(button=self.profile["locate_words"].get(press, press), remote_hint=hint,
                                       catalog=catalog_text())
         found = None
         sent_at = 0.0
@@ -410,7 +411,8 @@ class TurnGuide:
                             self.history.append("The user's remote: " + BY_ID[rid]["name"])
                             if first_time and rid != "generic_tv":
                                 short = BY_ID[rid]["name"].split(" (")[0].split(" / ")[0]
-                                await self.say("I see your " + short + ".")
+                                await self.say("I see your " + short + "." if self.lang == "en"
+                                               else self.texts["see_remote"])
                         if out.get("button_found") and isinstance(box, list) and len(box) == 4:
                             found = (frame_t, box)
                             break
@@ -428,7 +430,7 @@ class TurnGuide:
                     frame_age_ms=int((time.monotonic() - frame_t) * 1000))})
                 await self._tell_press(press, None, count)
             else:
-                await self.say("I could not see the remote, but that's fine.")
+                await self.say(self.texts["no_remote"])
                 await self._tell_press(press, None, count)
             self.remote_task = None  # done searching: the reminder below must not be cancelled
             asyncio.create_task(self._back_to_tv_reminder())
@@ -439,7 +441,7 @@ class TurnGuide:
         await asyncio.sleep(4.0)  # let the press phrase play first
         if self.phase == "tv":
             try:
-                await self.say("Then point the camera back at the TV.")
+                await self.say(self.texts["back_to_tv"])
             except Exception:
                 return
             # Usually the phone notices the camera turning back to the TV and sends

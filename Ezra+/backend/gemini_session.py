@@ -32,7 +32,10 @@ from fastapi import WebSocket, WebSocketDisconnect
 from google import genai
 from google.genai import types
 
-from prompts import SYSTEM_INSTRUCTION
+import appliances
+import lang as languages
+from ai import api_keys
+from prompts import build_system_instruction
 from step_validator import PHRASES, NavTracker
 from tools import TOOLS
 
@@ -42,18 +45,25 @@ KIND_AUDIO = 0x01
 KIND_VIDEO = 0x02
 
 DEFAULT_MODEL = "gemini-4-live"
+# Languages that use the Live API. Others go straight to turn mode (turn_mode.py), which
+# works with free keys and speaks with the phone's own voice. Hebrew is not in the default:
+# Google's forum reports Live misunderstanding Hebrew and switching language mid-call, and
+# many free keys have no Live access at all. To try Live in Hebrew: LIVE_LANGS=en,he
+LIVE_LANGS = [x.strip() for x in os.environ.get("LIVE_LANGS", "en").split(",") if x.strip()]
 LIVE_VOICE = "Kore"  # keep in sync with make_cue_audio.py VOICE
 
 
-def build_config() -> types.LiveConnectConfig:
+def build_config(lang: str = "en", appliance: str = appliances.DEFAULT) -> types.LiveConnectConfig:
+    system = build_system_instruction(appliance, lang)
     return types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
-        system_instruction=types.Content(parts=[types.Part(text=SYSTEM_INSTRUCTION)]),
+        system_instruction=types.Content(parts=[types.Part(text=system)]),
         tools=TOOLS,
         input_audio_transcription=types.AudioTranscriptionConfig(),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
-            language_code="en-US",
+            # Native-audio Live models take the language from the system instruction only.
+            language_code="en-US" if lang == "en" else None,
             # Same voice as the recorded press cues (make_cue_audio.py VOICE).
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=LIVE_VOICE)
@@ -125,9 +135,11 @@ async def pick_live_model(client, wanted: str) -> str:
 
 
 class GuideSession:
-    def __init__(self, ws: WebSocket):
+    def __init__(self, ws: WebSocket, lang: str = "en", appliance: str = appliances.DEFAULT):
         self.ws = ws
-        self.client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        self.lang = languages.get(lang)
+        self.appliance = appliance
+        self.client = genai.Client(api_key=api_keys()[0])
         self.model = os.environ.get("GEMINI_LIVE_MODEL", DEFAULT_MODEL)
         self.opened = False  # True once a Live session connected (then errors are not "model not found")
         self.started = time.monotonic()
@@ -147,9 +159,9 @@ class GuideSession:
     async def run(self) -> None:
         global _live_unavailable
         # Try the configured model, then models this key lists for Live, then known names.
-        if _live_unavailable:
+        if _live_unavailable or self.lang not in LIVE_LANGS:
             from turn_mode import TurnGuide
-            await TurnGuide(self.ws, self.nav).run()
+            await TurnGuide(self.ws, self.nav, self.lang, self.appliance).run()
             return
         listed = await live_models(self.client)
         candidates = []
@@ -170,11 +182,11 @@ class GuideSession:
         _live_unavailable = True
         log.warning("No Gemini Live model for this key (%s): switching to turn mode", str(last_exc)[:200])
         from turn_mode import TurnGuide
-        await TurnGuide(self.ws, self.nav).run()
+        await TurnGuide(self.ws, self.nav, self.lang, self.appliance).run()
 
     async def _run_with(self, model: str) -> None:
         self.model = model
-        async with self.client.aio.live.connect(model=self.model, config=build_config()) as session:
+        async with self.client.aio.live.connect(model=self.model, config=build_config(self.lang, self.appliance)) as session:
             self.opened = True
             log.info("Gemini Live session open (model=%s)", self.model)
             await self.send_json({"type": "status", "status": "ready"})

@@ -37,26 +37,39 @@ QUOTA_COOLDOWN_S = 90  # after "quota exceeded" (429) on one model
 # Measured 2026-12-11 with /api/probe: 3.5-flash-lite 1-2 s, 3.6-flash ~10 s, 3.5-flash ~22 s,
 # 3.8-flash and Gemma 4 overloaded (503).
 FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"]
-_busy_until = {}
-_dead = set()  # models this key cannot use at all (404): never tried again until restart
+_busy_until = {}  # model -> time: overloaded at Google (503/timeout), for every key
+_key_busy = {}    # (key index, model) -> time: that key's free quota for that model ran out (429)
+_dead = set()     # (key index, model) this key cannot use at all (404): until restart
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
-_client = None
+_clients = {}
 
 
-def client():
-    global _client
-    if _client is None:
-        key = os.environ.get("GEMINI_API_KEY", "")
-        if not key or key == "your-key-here":
-            raise HTTPException(503, "GEMINI_API_KEY is missing in backend/.env")
+def api_keys() -> list:
+    """GEMINI_API_KEYS (comma separated, e.g. one free key per team member), else GEMINI_API_KEY.
+
+    Free-tier quotas are counted per Google Cloud project and per model. With several keys,
+    when one key's quota for a model runs out (429) the next key is used for that model.
+    Each key must come from a DIFFERENT project (aistudio.google.com/apikey > Create key in
+    a new project); two keys of the same project share one quota."""
+    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
+    keys = [k.strip() for k in raw.split(",") if k.strip() and k.strip() != "your-key-here"]
+    if not keys:
+        raise HTTPException(503, "GEMINI_API_KEY is missing in backend/.env")
+    return keys
+
+
+def client(index: int = 0):
+    keys = api_keys()
+    index = index % len(keys)
+    if index not in _clients:
         # Fail fast: the SDK would otherwise retry an overloaded model for a minute or more,
         # and the user hears nothing. We move to the next model ourselves instead.
-        _client = genai.Client(api_key=key, http_options=types.HttpOptions(
+        _clients[index] = genai.Client(api_key=keys[index], http_options=types.HttpOptions(
             timeout=int(os.environ.get("GEMINI_TIMEOUT_MS", "25000")),
             retry_options=types.HttpRetryOptions(attempts=1),
         ))
-    return _client
+    return _clients[index]
 
 
 def _debug_allowed(request: Request) -> None:
@@ -114,10 +127,12 @@ def turn_models():
 
 
 async def generate(contents, config, models=None):
-    """generate_content with the first model that works for this key.
+    """generate_content with the first (model, key) pair that works.
 
-    Moves on when a model is not found (404) or overloaded (503); Google's 404 text often
-    names the replacement model, which is tried next.
+    Models are tried in order; for each model every key is tried before the next model, so
+    the fastest model is kept as long as any key still has quota for it. Moves on when a
+    model is not found (404), overloaded (503) or out of quota for a key (429); Google's
+    404 text often names the replacement model, which is tried next.
     """
     import time
     if models:
@@ -125,42 +140,47 @@ async def generate(contents, config, models=None):
     else:
         first = os.environ.get("GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
         models = [first] + [m for m in FALLBACK_MODELS if m != first]
+    nkeys = len(api_keys())
     now = time.monotonic()
-    models = [m for m in models if m not in _dead]
-    ready = [m for m in models if _busy_until.get(m, 0) <= now]
-    # Resting models are skipped (each call on them spends quota); if all rest, try the
+
+    def rest_ends(m, k):
+        return max(_busy_until.get(m, 0), _key_busy.get((k, m), 0))
+
+    slots = [(m, k) for m in models for k in range(nkeys) if (k, m) not in _dead]
+    ready = [sl for sl in slots if rest_ends(*sl) <= now]
+    # Resting slots are skipped (each call on them spends quota); if all rest, try the
     # one whose rest ends first.
-    models = ready or sorted(models, key=lambda m: _busy_until.get(m, 0))[:1]
+    slots = ready or sorted(slots, key=lambda sl: rest_ends(*sl))[:1]
     last_error, tried, saw_quota = "", [], False
-    while models:
-        model = models.pop(0)
-        if model in tried:
+    while slots:
+        model, k = slots.pop(0)
+        if (model, k) in tried or _busy_until.get(model, 0) > time.monotonic() and ready:
             continue
-        tried.append(model)
+        tried.append((model, k))
         try:
-            return await client().aio.models.generate_content(model=model, contents=contents, config=config)
+            return await client(k).aio.models.generate_content(model=model, contents=contents, config=config)
         except HTTPException:
             raise
         except Exception as exc:
             last_error = str(exc)
-            log.warning("Gemini call failed with %s: %s", model, last_error[:200])
+            log.warning("Gemini call failed with %s (key %d): %s", model, k + 1, last_error[:200])
             if "429" in last_error or "RESOURCE_EXHAUSTED" in last_error:
-                # Free-tier quotas are per model: rest this one and try the next.
-                _busy_until[model] = time.monotonic() + QUOTA_COOLDOWN_S
+                # Free-tier quotas are per project and model: rest this pair, try the next key.
+                _key_busy[(k, model)] = time.monotonic() + QUOTA_COOLDOWN_S
                 saw_quota = True
                 continue
             bad_setting = "thinking" in last_error.lower() or "INVALID_ARGUMENT" in last_error
             if bad_setting and getattr(config, "thinking_config", None) is not None:
                 # Some models do not accept a thinking setting: drop it and try this model again.
                 config = config.model_copy(update={"thinking_config": None})
-                tried.remove(model)
-                models.insert(0, model)
+                tried.remove((model, k))
+                slots.insert(0, (model, k))
                 continue
             if "404" in last_error or "NOT_FOUND" in last_error:
-                _dead.add(model)
+                _dead.add((k, model))
                 hint = re.search(r"use models/([\w.-]+)", last_error)
                 if hint:
-                    models.insert(0, hint.group(1))
+                    slots.insert(0, (hint.group(1), k))
                 continue
             if any(code in last_error for code in ("503", "504", "500", "UNAVAILABLE", "DEADLINE_EXCEEDED")):
                 _busy_until[model] = time.monotonic() + COOLDOWN_S
@@ -234,10 +254,10 @@ async def log_tail(request: Request, lines: int = 80):
         text = path.read_text(errors="replace").splitlines()[-max(1, min(lines, 400)):]
     except OSError as exc:
         return {"error": str(exc)}
-    key = os.environ.get("GEMINI_API_KEY", "")
     out = "\n".join(text)
-    if key and len(key) > 8:
-        out = out.replace(key, "[key]")
+    for key in api_keys():
+        if len(key) > 8:
+            out = out.replace(key, "[key]")
     from fastapi.responses import PlainTextResponse
     return PlainTextResponse(out)
 

@@ -9,6 +9,40 @@ const KIND_AUDIO = 0x01;
 const KIND_VIDEO = 0x02;
 
 const $ = (id) => document.getElementById(id);
+
+// ---------- language ----------
+// MVP: Hebrew (default) and English. The choice is kept on the phone (localStorage) and sent
+// to the server as /ws?lang=..; the server tells the AI which language to speak.
+// To add a language: add it to UI and CUE_TEXT here, and to backend/lang.py + appliances/tv.py.
+const LANGS = { he: { bcp47: "he-IL", dir: "rtl" }, en: { bcp47: "en-US", dir: "ltr" } };
+let LANG = (() => { try { return localStorage.getItem("ezra_lang") || "he"; } catch (_) { return "he"; } })();
+if (!LANGS[LANG]) LANG = "he";
+const UI = {
+  he: {
+    checking: "בודק את המסך…", done: "סיימנו ✓", part: (n, t) => (t ? `שלב ${n} מתוך ${t}` : `שלב ${n}`),
+    https: "צריך לפתוח את הדף בקישור שמתחיל ב-https כדי שהמצלמה והמיקרופון יעבדו. נפתח: ",
+    starting: "מפעיל מצלמה ומיקרופון…", connecting: "מתחבר…",
+    listening: "אני מקשיב. ספרו לי מה תרצו לעשות.", thinking: "רגע, אני חושב…",
+    micDead: "המיקרופון לא עובד. לחצו סיום, ואז פתחו את המצלמה שוב.",
+    error: "משהו השתבש. לחצו סיום ונסו שוב.", closed: "החיבור נותק. לחצו סיום ונסו שוב.",
+    blocked: "הגישה למצלמה או למיקרופון חסומה. מאשרים אותה בהגדרות האתר בדפדפן (בכרום: נוגעים במנעול ליד הכתובת).",
+    noDevice: "לא נמצאו מצלמה או מיקרופון.", busy: "אפליקציה אחרת משתמשת במצלמה או במיקרופון. סגרו אותה ונסו שוב.",
+    camFail: "המצלמה או המיקרופון לא נפתחו", stop: "סיום",
+  },
+  en: {
+    checking: "Checking the screen…", done: "All done ✓", part: (n, t) => (t ? `Part ${n} of ${t}` : `Part ${n}`),
+    https: "This page must be opened with an https:// link for the camera and microphone to work. You opened: ",
+    starting: "Starting camera and microphone…", connecting: "Connecting…",
+    listening: "I'm listening. Tell me what you'd like to do.", thinking: "One moment, I'm thinking…",
+    micDead: "My microphone isn't working. Tap Stop, then Start Help again.",
+    error: "Something went wrong. Please tap Stop and try again.", closed: "Disconnected. Tap Stop, then start again.",
+    blocked: "Camera or microphone permission is blocked for this site. Allow it in your browser's site settings " +
+      "(iPhone: Settings > Safari > Camera / Microphone; Android Chrome: tap the lock icon by the address).",
+    noDevice: "No camera or microphone was found.", busy: "Another app is using the camera or microphone. Close it and try again.",
+    camFail: "Camera/mic failed", stop: "Stop",
+  },
+};
+const t = (key) => UI[LANG][key];
 const video = $("video");
 const overlay = $("overlay");
 const statusEl = $("status");
@@ -188,7 +222,7 @@ async function watchTick() {
     watch.armed = false; // re-armed when the next step arrives
     await captureFrame(); // fresh image first, so the AI sees the new state
     ws.send(JSON.stringify({ type: "screen_changed" }));
-    setStatus("Checking the screen…");
+    setStatus(t("checking"));
     // If the AI replies without a new step, re-arm anyway so the loop never stalls.
     setTimeout(() => { if (!watch.armed) armWatch(); }, 8000);
   } else if (!watch.nudged && performance.now() - watch.quietSince > NO_CHANGE_MS) {
@@ -219,17 +253,30 @@ function playPcm(arrayBuffer) {
 // ---------- recorded voice cues ----------
 // Press instructions are spoken by the app from fixed clips (frontend/audio/*.wav, recorded by
 // backend/make_cue_audio.py), so what the user hears always matches the checked press.
-const CUE_FALLBACK_TEXT = {
-  up: "Press up.", down: "Press down.", left: "Press left.", right: "Press right.",
-  ok: "Press OK. That's the round button in the middle.",
-  back: "Press back. That's the curved arrow.", home: "Press home. That's the little house.",
-  pre_good: "Good.", pre_again: "Nothing changed yet. Let's try again.", pre_sorry: "No problem.",
+// Same sentences as backend/appliances/tv.py "phrases". Used when a clip is not recorded:
+// Hebrew has no recorded clips yet, so the phone's own Hebrew voice says them.
+const CUE_TEXT = {
+  en: {
+    up: "Press up.", down: "Press down.", left: "Press left.", right: "Press right.",
+    ok: "Press OK. That's the round button in the middle.",
+    back: "Press back. That's the curved arrow.", home: "Press home. That's the little house.",
+    pre_good: "Good.", pre_again: "Nothing changed yet. Let's try again.", pre_sorry: "No problem.",
+  },
+  he: {
+    up: "לחצו על החץ למעלה.", down: "לחצו על החץ למטה.", left: "לחצו על החץ שמאלה.", right: "לחצו על החץ ימינה.",
+    ok: "לחצו על OK. זה הכפתור העגול באמצע.",
+    back: "לחצו על חזרה. זה החץ המעוקל.", home: "לחצו על הבית. זה הכפתור עם הבית הקטן.",
+    pre_good: "יופי.", pre_again: "עוד לא השתנה כלום. ננסה שוב.", pre_sorry: "אין בעיה.",
+  },
 };
+const CUE_FALLBACK_TEXT = { ...CUE_TEXT[LANG] };  // a copy: changed when the language changes
 const cueCache = {};
 
 async function loadCue(name) {
   if (!(name in cueCache)) {
-    cueCache[name] = fetch(`audio/${name}.wav`)
+    // English clips: audio/<name>.wav; other languages: audio/<lang>/<name>.wav
+    const dir = LANG === "en" ? "audio/" : `audio/${LANG}/`;
+    cueCache[name] = fetch(`${dir}${name}.wav`)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
       .then((buf) => playCtx.decodeAudioData(buf))
       .catch(() => null); // missing clip -> device voice fallback
@@ -249,22 +296,41 @@ function scheduleBuffer(buf) {
   src.onended = () => { activeSources = activeSources.filter((s) => s !== src); };
 }
 
+// The phone's own voice in the chosen language. If the phone has no voice for it, the
+// browser uses its default voice (check on the demo phones: Settings > Text-to-speech).
+function pickVoice() {
+  if (!window.speechSynthesis) return null;
+  const want = LANGS[LANG].bcp47.toLowerCase(), short = want.slice(0, 2);
+  const voices = speechSynthesis.getVoices();
+  return voices.find((v) => v.lang && v.lang.toLowerCase().replace("_", "-") === want) ||
+    voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(short)) ||
+    // Older Android voices report Hebrew as "iw".
+    (short === "he" ? voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("iw")) : null) || null;
+}
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {}; // loads the voice list early
+
 function speakFallback(text) {
-  if (!window.speechSynthesis) return;
+  if (!window.speechSynthesis || !text) return;
   const u = new SpeechSynthesisUtterance(text);
   u.rate = 0.9;
-  u.lang = "en-US";
+  u.lang = LANGS[LANG].bcp47;
+  const v = pickVoice();
+  if (v) u.voice = v;
   speechSynthesis.speak(u);
 }
 
 async function playCue(press, lead) {
   stopPlayback(); // cut off any model speech so it can't contradict the cue
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const spoken = [];
   for (const name of [lead, press].filter(Boolean)) {
     const buf = await loadCue(name);
     if (buf) scheduleBuffer(buf);
-    // Lead-ins ("Good.") are optional: skip if not recorded rather than mixing voices.
-    else if (name === press) speakFallback(CUE_FALLBACK_TEXT[name] || "");
+    // English: lead-ins ("Good.") are optional, skipped if not recorded rather than mixing
+    // voices. Other languages use the phone voice for everything, so the lead-in is said too.
+    else if (name === press || LANG !== "en") spoken.push(CUE_FALLBACK_TEXT[name] || "");
   }
+  if (spoken.length) speakFallback(spoken.join(" "));
 }
 
 function preloadCues() {
@@ -376,9 +442,9 @@ function onStep(step) {
   const done = step.target_type === "none" || press === "none";
   instructionEl.textContent = step.subtask || "";
   renderPresses(done || !press ? [] : [press]);
-  const n = step.subtask_number, t = step.total_subtasks;
-  if (step.target_type === "none") setStatus("All done ✓");
-  else if (n) setStatus(t ? `Part ${n} of ${t}` : `Part ${n}`);
+  const n = step.subtask_number, total = step.total_subtasks;
+  if (step.target_type === "none") setStatus(t("done"));
+  else if (n) setStatus(UI[LANG].part(n, total));
   if (done) disarmWatch(); else armWatch();
   drawStep();
 }
@@ -386,15 +452,12 @@ function onStep(step) {
 // ---------- session ----------
 async function start() {
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showStartError(
-      `This page must be opened with an https:// link for the camera and microphone to work. ` +
-      `You opened: ${location.origin}`
-    );
+    showStartError(t("https") + location.origin);
     return;
   }
   startErrEl.textContent = "";
   welcomeEl.hidden = true;
-  setStatus("Starting camera and microphone…");
+  setStatus(t("starting"));
   // Create audio contexts synchronously inside the tap, before any await, or browsers
   // (Safari especially) may leave them suspended and the mic never gets processed.
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -412,13 +475,11 @@ async function start() {
     });
   } catch (err) {
     micCtx.close(); playCtx.close(); micCtx = playCtx = null;
-    const hint = err.name === "NotAllowedError"
-      ? "Camera or microphone permission is blocked for this site. Allow it in your browser's site settings " +
-        "(iPhone: Settings > Safari > Camera / Microphone; Android Chrome: tap the lock icon by the address)."
-      : err.name === "NotFoundError" ? "No camera or microphone was found."
-      : err.name === "NotReadableError" ? "Another app is using the camera or microphone. Close it and try again."
+    const hint = err.name === "NotAllowedError" ? t("blocked")
+      : err.name === "NotFoundError" ? t("noDevice")
+      : err.name === "NotReadableError" ? t("busy")
       : "";
-    showStartError(`Camera/mic failed: ${err.name}: ${err.message}. ${hint}`);
+    showStartError(`${t("camFail")}: ${err.name}: ${err.message}. ${hint}`);
     return;
   }
   video.srcObject = mediaStream;
@@ -438,7 +499,7 @@ async function start() {
   };
   setTimeout(() => {
     console.log(`[mic] chunks after 3s: ${micChunks}`);
-    if (micChunks === 0) setStatus("My microphone isn't working. Tap Stop, then Start Help again.");
+    if (micChunks === 0) setStatus(t("micDead"));
   }, 3000);
   micSource.connect(micNode);
   // Worklet must be pulled by the graph; route through a muted gain.
@@ -446,9 +507,9 @@ async function start() {
   mute.gain.value = 0;
   micNode.connect(mute).connect(micCtx.destination);
 
-  setStatus("Connecting…");
+  setStatus(t("connecting"));
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws = new WebSocket(`${proto}://${location.host}/ws?lang=${LANG}&appliance=tv`);
   ws.binaryType = "arraybuffer";
   ws.onmessage = (e) => {
     if (e.data instanceof ArrayBuffer) { playPcm(e.data); return; }
@@ -456,7 +517,7 @@ async function start() {
     switch (msg.type) {
       case "status":
         if (msg.status === "ready") {
-          setStatus("I'm listening. Tell me what you'd like to do.");
+          setStatus(t("listening"));
           preloadCues();
           frameTimer = setInterval(captureFrame, FRAME_INTERVAL_MS);
           watch.timer = setInterval(watchTick, 250);
@@ -465,12 +526,12 @@ async function start() {
         break;
       case "step": onStep(msg.step); break;
       case "cue": playCue(msg.press, msg.lead); break;
-      case "thinking": setStatus("רגע, אני חושב…"); break;
+      case "thinking": setStatus(t("thinking")); break;
       case "presses": renderPresses(Array(Math.max(1, msg.count || 1)).fill(msg.press)); break;
       case "say": speakFallback(msg.text || ""); if (msg.text) instructionEl.textContent = msg.text; break;
       case "interrupt": stopPlayback(); break;
       case "transcript": console.log(`[${msg.role}]`, msg.text); break;
-      case "error": showDebug(`Server error: ${msg.message}`); setStatus("Something went wrong. Please tap Stop and try again."); break;
+      case "error": showDebug(`Server error: ${msg.message}`); setStatus(t("error")); break;
     }
   };
   ws.onerror = () => showDebug(`WebSocket error connecting to ${proto}://${location.host}/ws`);
@@ -478,7 +539,7 @@ async function start() {
     // Append rather than replace, so a preceding "Server error: ..." stays visible.
     const note = `Connection closed (code ${e.code}${e.reason ? ": " + e.reason : ""})`;
     showDebug(debugEl.textContent ? `${debugEl.textContent} | ${note}` : note);
-    if (mediaStream) setStatus("Disconnected. Tap Stop, then start again.");
+    if (mediaStream) setStatus(t("closed"));
   };
   stopBtn.hidden = false;
 }
@@ -522,6 +583,27 @@ function showStartError(text) {
 }
 window.addEventListener("error", (e) => showDebug(`JS error: ${e.message}`));
 window.addEventListener("unhandledrejection", (e) => showDebug(`Error: ${e.reason && (e.reason.message || e.reason)}`));
+
+// Panel direction and the welcome screen's language switch (index.html .langs buttons).
+function applyLang() {
+  document.documentElement.lang = LANG;
+  $("panel").dir = LANGS[LANG].dir;
+  stopBtn.textContent = t("stop");
+  // Welcome texts carry each language in data-he / data-en.
+  for (const el of document.querySelectorAll("[data-he]")) el.textContent = el.dataset[LANG] || el.dataset.he;
+  $("welcome").dir = LANGS[LANG].dir;
+  for (const b of document.querySelectorAll(".langs button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
+}
+for (const b of document.querySelectorAll(".langs button")) {
+  b.addEventListener("click", () => {
+    LANG = b.dataset.lang;
+    try { localStorage.setItem("ezra_lang", LANG); } catch (_) {}
+    for (const k of Object.keys(cueCache)) delete cueCache[k];
+    Object.assign(CUE_FALLBACK_TEXT, CUE_TEXT[LANG]);
+    applyLang();
+  });
+}
+applyLang();
 
 startBtn.addEventListener("click", () => {
   start().catch((err) => {

@@ -4,8 +4,11 @@ The app, not the live model, speaks press instructions, so what the user hears a
 the checked press (see step_validator.py). Clips are recorded once with Gemini TTS in the
 same voice as the live model (VOICE) and saved to frontend/audio/*.wav.
 
-Run:  cd backend && ../.venv/bin/python make_cue_audio.py
+Run:  cd backend && ../.venv/bin/python make_cue_audio.py            (English)
+      cd backend && ../.venv/bin/python make_cue_audio.py --lang he  (Hebrew -> audio/he/)
 Re-run with --force to re-record existing clips.
+The sentences come from the appliance profile (appliances/tv.py "phrases"). Without
+recorded clips the phone says the same sentences with its own voice, so this is optional.
 """
 import os
 import sys
@@ -21,23 +24,14 @@ load_dotenv(Path(__file__).parent / ".env")
 
 VOICE = "Kore"  # keep in sync with LIVE_VOICE in gemini_session.py
 TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
-OUT = Path(__file__).resolve().parent.parent / "frontend" / "audio"
+# The phone loads clips from /tv/audio/ (frontend/tv/audio), Hebrew from /tv/audio/he/.
+OUT = Path(__file__).resolve().parent.parent / "frontend" / "tv" / "audio"
 STYLE = ""  # plain text: style prefixes were partly read aloud
 
-CUES = {
-    # Presses (keys match next_press values)
-    "up": "Press up.",
-    "down": "Press down.",
-    "left": "Press left.",
-    "right": "Press right.",
-    "ok": "Press OK. That's the round button in the middle.",
-    "back": "Press back. That's the curved arrow.",
-    "home": "Press home. That's the little house.",
-    # Short lead-ins, chosen from what happened after the previous press
-    "pre_good": "Good.",
-    "pre_again": "Nothing changed yet. Let's try again.",
-    "pre_sorry": "No problem.",
-}
+import appliances  # noqa: E402
+
+LANG = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "en"
+CUES = appliances.get("tv")["phrases"][LANG]
 
 
 def record(client, text: str, path: Path) -> None:
@@ -63,10 +57,12 @@ def record(client, text: str, path: Path) -> None:
 
 def main() -> None:
     force = "--force" in sys.argv
-    OUT.mkdir(parents=True, exist_ok=True)
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    out = OUT if LANG == "en" else OUT / LANG
+    out.mkdir(parents=True, exist_ok=True)
+    key = (os.environ.get("GEMINI_API_KEYS") or os.environ["GEMINI_API_KEY"]).split(",")[0].strip()
+    client = genai.Client(api_key=key)
     for name, text in CUES.items():
-        path = OUT / f"{name}.wav"
+        path = out / f"{name}.wav"
         if path.exists() and not force:
             print(f"skip   {path.name}")
             continue

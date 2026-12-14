@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -42,7 +42,7 @@
 --muted:light-dark(#384049,#c3cbd2);--pri:light-dark(#0e5c63,#6fd0c6);--prisoft:light-dark(#d2e5e1,#173a3e);
 --acc:light-dark(#f2a541,#f5b556);--accedge:light-dark(#c57f1f,#a9741f)}
 *{box-sizing:border-box}
-#welcome{position:fixed;inset:0;z-index:5;overflow-y:auto;background:var(--bg);color:var(--ink);direction:rtl;
+#welcome{position:fixed;inset:0;z-index:5;overflow-y:auto;background:var(--bg);color:var(--ink);
   font:20px/1.5 Rubik,Assistant,"Noto Sans Hebrew",system-ui,sans-serif}
 #welcome[hidden]{display:none}
 #welcome main{min-height:100svh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:28px;
@@ -68,6 +68,12 @@
 #start .gorow{display:flex;align-items:center;gap:14px}
 #starterr{display:block;font-size:16px;font-weight:600;line-height:1.4;color:#7a1d14}
 #starterr:empty{display:none}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.langs{display:flex;gap:8px}
+.langs button{font:inherit;font-size:17px;font-weight:600;min-height:44px;padding:6px 14px;border-radius:14px;
+  border:2px solid var(--pri);background:transparent;color:var(--ink);cursor:pointer}
+.langs button[aria-pressed="true"]{background:var(--pri);color:var(--raised)}
+#instruction{unicode-bidi:plaintext}
   </style>
 </head>
 <body>
@@ -78,20 +84,26 @@
   <div id="panel">
     <div id="mic"><div id="micbar"></div></div>
     <div id="status"></div>
-    <div id="instruction"></div>
+    <div id="instruction" dir="auto"></div>
     <div id="presses"></div>
     <div id="debug"></div>
   </div>
   <button id="stop" hidden>סיום</button>
-  <div id="welcome"><main>
+  <div id="welcome" dir="rtl"><main>
+  <div class="top">
   <div class="brand">
     <svg class="logo" viewBox="0 0 155 64" role="img" aria-label="Ezra"><g class="e"><rect x="2" y="6" width="11" height="52" rx="5.5"/><rect x="2" y="6" width="19" height="11" rx="5.5"/><rect x="2" y="26.5" width="29" height="11" rx="5.5"/><rect x="2" y="47" width="40" height="11" rx="5.5"/></g><circle class="d" cx="30" cy="11.5" r="6.5"/><path class="t" transform="translate(-5 0)" d="M56.5 31.5 H79.5 L56.5 52.5 H79.5 M93.5 52.5 V31.5 M93.5 43 Q93.5 31.5 105 31.5 H109 M144.5 31.5 V52.5 M144.5 42 A10.5 10.5 0 1 1 123.5 42 A10.5 10.5 0 1 1 144.5 42"/></svg>
     <span class="plus" aria-hidden="true">+</span>
   </div>
+  <div class="langs" role="group" aria-label="שפה / Language">
+    <button type="button" data-lang="he" lang="he">עברית</button>
+    <button type="button" data-lang="en" lang="en">English</button>
+  </div>
+  </div>
 
   <div>
-    <h1>עזרה עם הטלוויזיה, דרך המצלמה</h1>
-    <p>מכוונים את הטלפון אל הטלוויזיה, אומרים מה רוצים לעשות, ואני אגיד על איזה כפתור בשלט ללחוץ. כל פעם כפתור אחד.</p>
+    <h1 data-he="עזרה עם הטלוויזיה, דרך המצלמה" data-en="Help with your TV, through the camera">עזרה עם הטלוויזיה, דרך המצלמה</h1>
+    <p data-he="מכוונים את הטלפון אל הטלוויזיה, אומרים מה רוצים לעשות, ואני אגיד על איזה כפתור בשלט ללחוץ. כל פעם כפתור אחד." data-en="Point the phone at the TV, say what you want to do, and I'll tell you which button on the remote to press. One button at a time.">מכוונים את הטלפון אל הטלוויזיה, אומרים מה רוצים לעשות, ואני אגיד על איזה כפתור בשלט ללחוץ. כל פעם כפתור אחד.</p>
   </div>
 
   <div class="pic" aria-hidden="true">
@@ -114,17 +126,17 @@
 
   <button class="go" id="start">
     <span class="gorow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/></svg>
-    פתחו את המצלמה</span>
+    <span data-he="פתחו את המצלמה" data-en="Open the camera">פתחו את המצלמה</span></span>
     <span id="starterr"></span>
   </button>
 
   <ol>
-    <li>הטלפון יבקש אישור למצלמה ולמיקרופון. מאשרים.</li>
-    <li>מכוונים את הטלפון כך שכל מסך הטלוויזיה ייראה.</li>
-    <li>אומרים מה רוצים, למשל: "Turn on subtitles".</li>
+    <li data-he="הטלפון יבקש אישור למצלמה ולמיקרופון. מאשרים." data-en="The phone will ask to use the camera and microphone. Allow it.">הטלפון יבקש אישור למצלמה ולמיקרופון. מאשרים.</li>
+    <li data-he="מכוונים את הטלפון כך שכל מסך הטלוויזיה ייראה." data-en="Hold the phone so the whole TV screen is in view.">מכוונים את הטלפון כך שכל מסך הטלוויזיה ייראה.</li>
+    <li data-he="אומרים מה רוצים, למשל: &quot;תדליק כתוביות&quot;." data-en="Say what you want, for example: &quot;Turn on subtitles&quot;.">אומרים מה רוצים, למשל: "תדליק כתוביות".</li>
   </ol>
 
-  <p class="foot">Ezra+ · אב טיפוס · ההדרכה בינתיים באנגלית</p>
+  <p class="foot" data-he="Ezra+ · אב טיפוס · עברית ואנגלית" data-en="Ezra+ · prototype · Hebrew and English">Ezra+ · אב טיפוס · עברית ואנגלית</p>
 </main></div>
   <script src="app.js"></script>
 </body>

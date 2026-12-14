@@ -34,7 +34,10 @@ async def health():
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     try:
-        await GuideSession(ws).run()
+        # /ws?lang=he&appliance=tv  (defaults: Hebrew, TV)
+        lang = ws.query_params.get("lang", "")
+        appliance = ws.query_params.get("appliance", "tv")
+        await GuideSession(ws, lang=lang or "he", appliance=appliance).run()
     except WebSocketDisconnect:
         log.info("Browser disconnected")
     except Exception as exc:  # surface errors to the client for debugging
