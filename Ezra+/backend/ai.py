@@ -36,7 +36,11 @@ QUOTA_COOLDOWN_S = 90  # after "quota exceeded" (429) on one model
 # TURN_MODELS in backend/.env.
 # Measured 2026-12-11 with /api/probe: 3.5-flash-lite 1-2 s, 3.6-flash ~10 s, 3.5-flash ~22 s,
 # 3.8-flash and Gemma 4 overloaded (503).
-FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"]
+# Other "lite" models come before the slow ones: when Google is overloaded (503) on one, the
+# next lite model usually answers in 1-3 s instead of 20+ s on a full model, and on the free
+# tier each model has its own quota. Names this key does not have (404) are skipped.
+FAST_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
+               "gemini-2.5-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash"]
 _busy_until = {}  # model -> time: overloaded at Google (503/timeout), for every key
 _key_busy = {}    # (key index, model) -> time: that key's free quota for that model ran out (429)
 _dead = set()     # (key index, model) this key cannot use at all (404): until restart
