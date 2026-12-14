@@ -46,14 +46,22 @@ _clients = {}
 
 
 def api_keys() -> list:
-    """GEMINI_API_KEYS (comma separated, e.g. one free key per team member), else GEMINI_API_KEY.
+    """Every Gemini key in backend/.env, in order: GEMINI_API_KEY, GEMINI_API_KEY_2 ...
+    GEMINI_API_KEY_9, then any in GEMINI_API_KEYS (comma separated). Empty slots and the
+    "your-key-here" placeholder are skipped, and a key listed twice counts once.
 
     Free-tier quotas are counted per Google Cloud project and per model. With several keys,
     when one key's quota for a model runs out (429) the next key is used for that model.
     Each key must come from a DIFFERENT project (aistudio.google.com/apikey > Create key in
     a new project); two keys of the same project share one quota."""
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in raw.split(",") if k.strip() and k.strip() != "your-key-here"]
+    raw = [os.environ.get("GEMINI_API_KEY", "")]
+    raw += [os.environ.get(f"GEMINI_API_KEY_{i}", "") for i in range(2, 10)]
+    raw += os.environ.get("GEMINI_API_KEYS", "").split(",")
+    keys = []
+    for k in raw:
+        k = k.strip().strip('"').strip("'")
+        if k and k != "your-key-here" and not k.startswith("your-") and k not in keys:
+            keys.append(k)
     if not keys:
         raise HTTPException(503, "GEMINI_API_KEY is missing in backend/.env")
     return keys

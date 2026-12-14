@@ -59,7 +59,8 @@ def main() -> None:
     force = "--force" in sys.argv
     out = OUT if LANG == "en" else OUT / LANG
     out.mkdir(parents=True, exist_ok=True)
-    key = (os.environ.get("GEMINI_API_KEYS") or os.environ["GEMINI_API_KEY"]).split(",")[0].strip()
+    from ai import api_keys
+    key = api_keys()[0]
     client = genai.Client(api_key=key)
     for name, text in CUES.items():
         path = out / f"{name}.wav"
