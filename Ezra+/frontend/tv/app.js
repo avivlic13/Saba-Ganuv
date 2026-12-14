@@ -43,6 +43,11 @@ const UI = {
   },
 };
 const t = (key) => UI[LANG][key];
+// Shown for a moment when the server recognises the appliance in the picture.
+const APPLIANCE_NAMES = {
+  he: { tv: "טלוויזיה", ac: "מזגן", general: "" },
+  en: { tv: "TV", ac: "Air conditioner", general: "" },
+};
 const video = $("video");
 const overlay = $("overlay");
 const statusEl = $("status");
@@ -421,8 +426,10 @@ function renderPresses(presses) {
   el.textContent = "";
   for (const p of Array.isArray(presses) ? presses : []) {
     const key = document.createElement("span");
-    key.className = "key" + (p === "ok" ? " ok" : "");
-    key.textContent = PRESS_LABELS[p] || p;
+    const text = PRESS_LABELS[p] || p;
+    // Long button names from a remote or panel ("MODE", "ON/OFF") get a smaller font.
+    key.className = "key" + (p === "ok" ? " ok" : "") + (text.length > 3 ? " word" : "");
+    key.textContent = text;
     key.setAttribute("aria-label", p);
     el.appendChild(key);
   }
@@ -509,7 +516,8 @@ async function start() {
 
   setStatus(t("connecting"));
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?lang=${LANG}&appliance=tv`);
+  // No appliance is chosen: the server recognises it from the camera (appliance=general).
+  ws = new WebSocket(`${proto}://${location.host}/ws?lang=${LANG}&appliance=general`);
   ws.binaryType = "arraybuffer";
   ws.onmessage = (e) => {
     if (e.data instanceof ArrayBuffer) { playPcm(e.data); return; }
@@ -525,6 +533,7 @@ async function start() {
         }
         break;
       case "step": onStep(msg.step); break;
+      case "appliance": if (APPLIANCE_NAMES[LANG][msg.id]) setStatus(APPLIANCE_NAMES[LANG][msg.id]); break;
       case "cue": playCue(msg.press, msg.lead); break;
       case "thinking": setStatus(t("thinking")); break;
       case "presses": renderPresses(Array(Math.max(1, msg.count || 1)).fill(msg.press)); break;

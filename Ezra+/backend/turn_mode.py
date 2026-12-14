@@ -138,10 +138,9 @@ class TurnGuide:
         self.ws = ws
         self.nav = nav
         self.lang = languages.get(lang)
-        self.profile = appliances.get(appliance)
         self.texts = languages.LANGS[self.lang]["say"]
-        self.phrases = self.profile["phrases"].get(self.lang) or self.profile["phrases"]["en"]
-        self.system = build_system_instruction(self.profile["id"], self.lang) + TURN_ADDENDUM
+        self.candidate = None       # appliance the model reported once, not yet switched to
+        self._use_profile(appliance)
         self.frame = None
         self.frame_t = 0.0
         self.history = []          # short text log of earlier turns, for context
@@ -160,6 +159,30 @@ class TurnGuide:
         self.tv_check_task = None  # backup: look at the TV even if the phone misses the change
         self.noise = 0.01          # background loudness (TV sound, room): low percentile of recent levels
         self.levels = []
+
+    def _use_profile(self, appliance_id: str) -> None:
+        """Load one appliance profile: its instructions, JSON format and fixed sentences."""
+        self.profile = appliances.get(appliance_id)
+        self.phrases = self.profile["phrases"].get(self.lang) or self.profile["phrases"]["en"]
+        turn = TURN_ADDENDUM if self.profile.get("tracks_presses") else self.profile["turn"]
+        self.system = (build_system_instruction(self.profile["id"], self.lang) + turn
+                       + appliances.DETECT_RULE)
+
+    def _should_switch(self, reported) -> str:
+        """Profile to switch to, from the model's "appliance" field, or "".
+
+        From the general profile one clear answer is enough. Away from a specific profile
+        (e.g. TV -> air conditioner) the model must say so twice in a row, so one odd frame
+        (the camera passing over something else) does not throw the user out of a task."""
+        target = appliances.DETECT.get(reported or "")
+        if not target or target == self.profile["id"]:
+            self.candidate = None
+            return ""
+        if self.profile["id"] == appliances.DEFAULT or self.candidate == target:
+            self.candidate = None
+            return target
+        self.candidate = target
+        return ""
 
     async def send_json(self, obj) -> None:
         await self.ws.send_text(json.dumps(obj))
@@ -252,7 +275,7 @@ class TurnGuide:
             self.pending = None
             asyncio.create_task(self._turn(event, audio))
 
-    async def _ask(self, event: str, audio) -> None:
+    async def _ask(self, event: str, audio, switched: bool = False) -> None:
         if self.tv_check_task and not self.tv_check_task.done():
             self.tv_check_task.cancel()  # a real turn is happening: the backup is not needed
         parts = []
@@ -297,15 +320,39 @@ class TurnGuide:
         out = _parse(resp.text) or {}
         log.info("turn answered in %.1fs: %s", time.monotonic() - t0, str(out)[:300])
         heard = (out.get("heard") or "").strip()
-        if heard:
+        if heard and not switched:  # after a switch the same words were already logged
             self.history.append("User: " + heard)
             await self.send_json({"type": "transcript", "role": "user", "text": heard})
+        new = "" if switched else self._should_switch(out.get("appliance"))
+        first_step = isinstance(out.get("step"), dict)
+        if new and first_step and not appliances.get(new).get("tracks_presses") \
+                and not self.profile.get("tracks_presses"):
+            # Same answer format (both are button-on-a-controller profiles): keep this answer,
+            # use the new profile from the next turn on. Saves one request and ~1.5 s.
+            log.info("appliance: %s -> %s (answer kept)", self.profile["id"], new)
+            self._use_profile(new)
+            self.history.append("(The device is: %s)" % self.profile["name"]["en"])
+            await self.send_json({"type": "appliance", "id": new})
+            new = ""
+        if new:
+            # The camera shows a TV / air conditioner: answer this same turn again with that
+            # appliance's own instructions (one extra request, once per switch).
+            log.info("appliance: %s -> %s", self.profile["id"], new)
+            self._use_profile(new)
+            self.nav._reset()
+            self.history.append("(The device is: %s)" % self.profile["name"]["en"])
+            await self.send_json({"type": "appliance", "id": new})
+            await self._ask(event, audio, switched=True)
+            return
         step = out.get("step") if isinstance(out.get("step"), dict) else None
         say = (out.get("say") or "").strip()
         if not step:
             if say:
                 self.history.append("You said: " + say)
             await self.say(say)
+            return
+        if not self.profile.get("tracks_presses"):
+            await self._control_step(step, say, frame, frame_t)
             return
         press, note = self.nav.check(step)
         if note:
@@ -341,6 +388,28 @@ class TurnGuide:
                 await self._tell_press(press, lead, count)
         else:
             await self.say(say)
+
+    async def _control_step(self, step: dict, say: str, frame, frame_t: float) -> None:
+        """A step on a remote / wall panel / appliance button (no TV highlight, no counting).
+        The phone boxes the button and shows its label; the model's sentence is spoken."""
+        done = step.get("target_type") == "none" or step.get("next_press") == "none"
+        label = str(step.get("target_label") or "").strip()[:14]
+        if done or not label:
+            step["target_type"], step["next_press"] = "none", "none"
+        else:
+            step["target_type"] = "device_control"
+            step["next_press"] = label  # the phone shows it in the big key, e.g. "MODE"
+        step["focus_bbox_norm"] = []
+        step["frame_age_ms"] = int((time.monotonic() - frame_t) * 1000) if frame else 0
+        await self.send_json({"type": "step", "step": step})
+        seen = step.get("previous_press_result")
+        lead = ("pre_again" if seen == "did_not_move" else "pre_good" if seen == "moved_as_expected"
+                else None)
+        self.history.append("Step: %s; display shows %s; told the user to press %s"
+                            % (step.get("subtask"), step.get("display_reading"), step["next_press"]))
+        if say:
+            self.history.append("You said: " + say)
+        await self.say((self._lead_text(lead) if not done else "") + say)
 
     def _repeat_count(self, press: str) -> int:
         """How many times to press this arrow, from the tracker's measured distance."""

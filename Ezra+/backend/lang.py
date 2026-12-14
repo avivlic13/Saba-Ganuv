@@ -17,7 +17,7 @@ LANGS = {
         "bcp47": "en-US",
         "instruction": "",
         "say": {
-            "hello": "Hello! Point your phone at the TV, and tell me what you would like to do.",
+            "hello": "Hello! Point your phone at the device or its remote, and tell me what you would like to do.",
             "again": "I didn't quite catch that. Could you say it again?",
             "point_remote": "Point the camera at your remote control, and I'll show you the button.",
             "no_remote": "I could not see the remote, but that's fine.",
@@ -42,7 +42,7 @@ user said, in the language they said it. Never switch to another language unless
 does. Remote buttons in Hebrew: למעלה, למטה, ימינה, שמאלה, OK, חזרה, בית.
 """,
         "say": {
-            "hello": "שלום! כוונו את הטלפון אל הטלוויזיה, וספרו לי מה תרצו לעשות.",
+            "hello": "שלום! כוונו את הטלפון אל המכשיר או אל השלט שלו, וספרו לי מה תרצו לעשות.",
             "again": "לא שמעתי טוב. אפשר להגיד שוב?",
             "point_remote": "כוונו את המצלמה אל השלט, ואראה לכם את הכפתור.",
             "no_remote": "לא הצלחתי לראות את השלט, אבל זה בסדר.",

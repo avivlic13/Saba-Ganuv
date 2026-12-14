@@ -70,6 +70,7 @@ These are hints. Always trust what you actually see on screen.
 
 PROFILE = {
     "id": "tv",
+    "tracks_presses": True,  # turn_mode.TURN_ADDENDUM + NavTracker
     "name": {"en": "TV", "he": "טלוויזיה"},
     "presses": PRESSES,
     "loop": LOOP,

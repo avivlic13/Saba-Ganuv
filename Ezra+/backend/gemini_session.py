@@ -159,7 +159,8 @@ class GuideSession:
     async def run(self) -> None:
         global _live_unavailable
         # Try the configured model, then models this key lists for Live, then known names.
-        if _live_unavailable or self.lang not in LIVE_LANGS:
+        # Live mode knows only the TV loop; auto-detect and other appliances use turn mode.
+        if _live_unavailable or self.lang not in LIVE_LANGS or self.appliance != "tv":
             from turn_mode import TurnGuide
             await TurnGuide(self.ws, self.nav, self.lang, self.appliance).run()
             return
