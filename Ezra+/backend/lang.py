@@ -24,6 +24,8 @@ LANGS = {
             "back_to_tv": "Then point the camera back at the TV.",
             "see_remote": "I see your remote.",
             "press_n": "Press {press} {n} times.",
+            "still": "The display still shows {value}. Press {label}.",
+            "bye": "You're welcome! Goodbye.",
         },
     },
     "he": {
@@ -49,6 +51,8 @@ does. Remote buttons in Hebrew: למעלה, למטה, ימינה, שמאלה, OK
             "back_to_tv": "עכשיו כוונו את המצלמה בחזרה אל הטלוויזיה.",
             "see_remote": "אני רואה את השלט שלכם.",
             "press_n": "לחצו {n} פעמים {press}.",
+            "still": "התצוגה עדיין מראה {value}. לחצו על {label}.",
+            "bye": "בשמחה! להתראות.",
         },
     },
 }

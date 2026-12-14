@@ -34,10 +34,11 @@ async def health():
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     try:
-        # /ws?lang=he&appliance=general  (defaults: Hebrew; the AI finds the appliance itself)
+        # /ws?lang=he&appliance=general&autoclose=1  (defaults: Hebrew; the AI finds the appliance itself)
         lang = ws.query_params.get("lang", "")
         appliance = ws.query_params.get("appliance", "general")
-        await GuideSession(ws, lang=lang or "he", appliance=appliance).run()
+        autoclose = ws.query_params.get("autoclose", "0") == "1"  # phone setting
+        await GuideSession(ws, lang=lang or "he", appliance=appliance, autoclose=autoclose).run()
     except WebSocketDisconnect:
         log.info("Browser disconnected")
     except Exception as exc:  # surface errors to the client for debugging

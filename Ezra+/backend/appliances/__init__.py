@@ -37,6 +37,9 @@ WHAT IS IN THE PICTURE: every answer also has "appliance": "tv" for a television
 screen, a TV remote or a set-top box remote; "ac" for an air conditioner, its remote (small
 display with a temperature, snowflake or sun icons) or its wall control panel; "other" for
 any other device; "unclear" if you cannot tell. Judge from the image AND what the user says.
+Every answer also has "thanks": true only when the user THEMSELF just thanked you or said
+goodbye (in any words or language: "תודה", "thank you", "спасибо", "شكرا", "bye" ...),
+otherwise false.
 """
 
 

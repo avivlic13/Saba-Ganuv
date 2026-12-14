@@ -122,6 +122,26 @@ def _wav(pcm: bytes) -> bytes:
     return buf.getvalue()
 
 
+BLIND_READ_PROMPT = """This photo shows a remote control, a wall control panel, or an appliance.
+Read its small display exactly as it is now. Reply with ONLY JSON:
+{"readable": true|false, "display_value": the main (largest) number on the display, or null,
+ "display_reading": everything written on the display, short}
+If the display is blurry, cut off or not in the photo, set "readable": false."""
+
+
+def _value(step: dict):
+    """The main number on the controller's display (e.g. 29), from the model's step."""
+    v = step.get("display_value")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return int(v) if float(v).is_integer() else v
+    import re
+    m = re.search(r"-?\d+(?:\.\d+)?", str(v if v is not None else ""))
+    if not m:
+        return None
+    f = float(m.group())
+    return int(f) if f.is_integer() else f
+
+
 def _parse(text: str):
     text = (text or "").strip()
     start, end = text.find("{"), text.rfind("}")
@@ -134,12 +154,20 @@ def _parse(text: str):
 
 
 class TurnGuide:
-    def __init__(self, ws: WebSocket, nav: NavTracker, lang: str = "en", appliance: str = appliances.DEFAULT):
+    def __init__(self, ws: WebSocket, nav: NavTracker, lang: str = "en", appliance: str = appliances.DEFAULT,
+                 autoclose: bool = False):
         self.ws = ws
         self.nav = nav
         self.lang = languages.get(lang)
         self.texts = languages.LANGS[self.lang]["say"]
         self.candidate = None       # appliance the model reported once, not yet switched to
+        self.autoclose = autoclose  # "thank you" after success ends the session (phone setting)
+        self.goal_done = False      # the last step said the goal is reached
+        # What the controller's display showed, as TEXT only (no images are kept anywhere):
+        # at the start, and just before the press we asked for. Used to catch a "success"
+        # that is really the camera moving (the number did not change).
+        self.start_value = None
+        self.asked = None           # {"label", "before"} of the last press we asked for
         self._use_profile(appliance)
         self.frame = None
         self.frame_t = 0.0
@@ -288,6 +316,13 @@ class TurnGuide:
             parts.append(types.Part(text="(No camera image yet.)"))
         if audio:
             parts.append(types.Part.from_bytes(data=_wav(audio), mime_type="audio/wav"))
+        if not self.profile.get("tracks_presses") and (self.start_value is not None or self.asked):
+            memo = ["Display readings remembered by the app (trust these, they do not change):"]
+            if self.start_value is not None:
+                memo.append("- at the start: %s" % self.start_value)
+            if self.asked:
+                memo.append("- just BEFORE the last press (%s): %s" % (self.asked["label"], self.asked["before"]))
+            parts.append(types.Part(text="\n".join(memo)))
         parts.append(types.Part(text=event))
         config = types.GenerateContentConfig(
             system_instruction=self.system,
@@ -323,6 +358,13 @@ class TurnGuide:
         if heard and not switched:  # after a switch the same words were already logged
             self.history.append("User: " + heard)
             await self.send_json({"type": "transcript", "role": "user", "text": heard})
+        if out.get("thanks") and self.goal_done and self.autoclose and heard:
+            # The task is done and the user said thank you: say goodbye and close, as if they
+            # had tapped "סיום" (the phone setting "auto-close" is on).
+            log.info("user thanked after success: closing")
+            await self.say(self.texts["bye"])
+            await self.send_json({"type": "end"})
+            return
         new = "" if switched else self._should_switch(out.get("appliance"))
         first_step = isinstance(out.get("step"), dict)
         if new and first_step and not appliances.get(new).get("tracks_presses") \
@@ -375,6 +417,7 @@ class TurnGuide:
             # model quiet during presses; here an unanswered question left users stuck.)
             self.history.append("You said: " + say)
             await self.say(say)
+        self.goal_done = press == "none" and step.get("target_type") == "none"
         if press in PHRASES:
             seen = self.nav.effective_result
             lead = ("pre_again" if seen == "did_not_move" else "pre_sorry" if seen == "moved_wrong_way"
@@ -389,11 +432,53 @@ class TurnGuide:
         else:
             await self.say(say)
 
+    async def _blind_read(self, frame):
+        """Read the display's main number from the image ALONE: no goal, no history.
+
+        In testing the guiding model, knowing the user wanted 29, "saw" 29 on a display that
+        still showed 28. A separate call that does not know what we hope for is not biased."""
+        if not frame:
+            return None
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json", temperature=0,
+            thinking_config=types.ThinkingConfig(thinking_level="low"),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+        try:
+            resp = await generate([types.Content(role="user", parts=[
+                types.Part.from_bytes(data=frame, mime_type="image/jpeg"),
+                types.Part(text=BLIND_READ_PROMPT)])], config, models=turn_models())
+        except GeminiError as exc:
+            log.warning("blind read failed: %s", str(exc)[:150])
+            return None
+        out = _parse(resp.text) or {}
+        log.info("blind read: %s", out)
+        return _value(out) if out.get("readable") else None
+
     async def _control_step(self, step: dict, say: str, frame, frame_t: float) -> None:
         """A step on a remote / wall panel / appliance button (no TV highlight, no counting).
         The phone boxes the button and shows its label; the model's sentence is spoken."""
         done = step.get("target_type") == "none" or step.get("next_press") == "none"
         label = str(step.get("target_label") or "").strip()[:14]
+        value = _value(step)
+        if self.start_value is None and value is not None:
+            self.start_value = value
+        claimed = done or step.get("previous_press_result") == "moved_as_expected"
+        if self.asked and self.asked.get("before") is not None and claimed:
+            # Progress is claimed after a press: check the number with an unbiased reading.
+            blind = await self._blind_read(frame)
+            if blind is not None:
+                value = blind
+                step["display_value"] = blind
+        if self.asked and value is not None and value == self.asked["before"] and claimed:
+            # The model says it worked, but the number is the same as before the press: the
+            # camera moved, or the press was not received. Ask for the same press again.
+            log.info("display still %s after %s: not a success", value, self.asked["label"])
+            step.update(previous_press_result="did_not_move", target_type="device_control",
+                        target_label=self.asked["label"], next_press="press", corrected="display_unchanged")
+            if done:
+                step["target_bbox_norm"] = []  # the model gave no box for a finished task
+            done, label = False, self.asked["label"]
+            say = self.texts["still"].format(value=value, label=label)
         if done or not label:
             step["target_type"], step["next_press"] = "none", "none"
         else:
@@ -402,9 +487,17 @@ class TurnGuide:
         step["focus_bbox_norm"] = []
         step["frame_age_ms"] = int((time.monotonic() - frame_t) * 1000) if frame else 0
         await self.send_json({"type": "step", "step": step})
-        seen = step.get("previous_press_result")
-        lead = ("pre_again" if seen == "did_not_move" else "pre_good" if seen == "moved_as_expected"
-                else None)
+        self.goal_done = done
+        if not done:
+            # Remember the number BEFORE this press (keep the older one if this is a repeat
+            # of the same press and the display could not be read now).
+            before = value if value is not None else (self.asked or {}).get("before")
+            self.asked = {"label": label, "before": before}
+        else:
+            self.asked = None
+        # No fixed lead-in ("Good.") here: the model writes the whole sentence for these
+        # appliances, and it already says whether the last press worked.
+        lead = None
         self.history.append("Step: %s; display shows %s; told the user to press %s"
                             % (step.get("subtask"), step.get("display_reading"), step["next_press"]))
         if say:

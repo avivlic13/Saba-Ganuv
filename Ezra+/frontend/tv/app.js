@@ -43,6 +43,8 @@ const UI = {
   },
 };
 const t = (key) => UI[LANG][key];
+// Supervisor setting: "thank you" after a finished task closes the session (default on).
+let AUTOCLOSE = (() => { try { return localStorage.getItem("ezra_autoclose") !== "0"; } catch (_) { return true; } })();
 // Shown for a moment when the server recognises the appliance in the picture.
 const APPLIANCE_NAMES = {
   he: { tv: "טלוויזיה", ac: "מזגן", general: "" },
@@ -517,7 +519,7 @@ async function start() {
   setStatus(t("connecting"));
   const proto = location.protocol === "https:" ? "wss" : "ws";
   // No appliance is chosen: the server recognises it from the camera (appliance=general).
-  ws = new WebSocket(`${proto}://${location.host}/ws?lang=${LANG}&appliance=general`);
+  ws = new WebSocket(`${proto}://${location.host}/ws?lang=${LANG}&appliance=general&autoclose=${AUTOCLOSE ? 1 : 0}`);
   ws.binaryType = "arraybuffer";
   ws.onmessage = (e) => {
     if (e.data instanceof ArrayBuffer) { playPcm(e.data); return; }
@@ -539,6 +541,7 @@ async function start() {
       case "presses": renderPresses(Array(Math.max(1, msg.count || 1)).fill(msg.press)); break;
       case "say": speakFallback(msg.text || ""); if (msg.text) instructionEl.textContent = msg.text; break;
       case "interrupt": stopPlayback(); break;
+      case "end": finishWhenQuiet(); break;
       case "transcript": console.log(`[${msg.role}]`, msg.text); break;
       case "error": showDebug(`Server error: ${msg.message}`); setStatus(t("error")); break;
     }
@@ -551,6 +554,17 @@ async function start() {
     if (mediaStream) setStatus(t("closed"));
   };
   stopBtn.hidden = false;
+}
+
+// The server says the user thanked after success: close like the "סיום" button, after the
+// goodbye has been spoken (at most ~8 s).
+function finishWhenQuiet() {
+  disarmWatch();
+  let waited = 0;
+  const tick = setInterval(() => {
+    waited += 300;
+    if ((!assistantSpeaking() && waited > 600) || waited > 8000) { clearInterval(tick); if (ws) stop(); }
+  }, 300);
 }
 
 function stop() {
@@ -601,6 +615,7 @@ function applyLang() {
   // Welcome texts carry each language in data-he / data-en.
   for (const el of document.querySelectorAll("[data-he]")) el.textContent = el.dataset[LANG] || el.dataset.he;
   $("welcome").dir = LANGS[LANG].dir;
+  if ($("settings")) $("settings").dir = LANGS[LANG].dir;
   for (const b of document.querySelectorAll(".langs button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
 }
 for (const b of document.querySelectorAll(".langs button")) {
@@ -613,6 +628,17 @@ for (const b of document.querySelectorAll(".langs button")) {
   });
 }
 applyLang();
+
+// ---------- settings (gear on the welcome screen) ----------
+const settingsEl = $("settings");
+const autocloseEl = $("autoclose");
+$("settingsBtn").addEventListener("click", () => { autocloseEl.checked = AUTOCLOSE; settingsEl.hidden = false; });
+$("settingsDone").addEventListener("click", () => {
+  AUTOCLOSE = autocloseEl.checked;
+  try { localStorage.setItem("ezra_autoclose", AUTOCLOSE ? "1" : "0"); } catch (_) {}
+  settingsEl.hidden = true;
+});
+$("settings").dir = LANGS[LANG].dir;
 
 startBtn.addEventListener("click", () => {
   start().catch((err) => {

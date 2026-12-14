@@ -135,8 +135,10 @@ async def pick_live_model(client, wanted: str) -> str:
 
 
 class GuideSession:
-    def __init__(self, ws: WebSocket, lang: str = "en", appliance: str = appliances.DEFAULT):
+    def __init__(self, ws: WebSocket, lang: str = "en", appliance: str = appliances.DEFAULT,
+                 autoclose: bool = False):
         self.ws = ws
+        self.autoclose = autoclose
         self.lang = languages.get(lang)
         self.appliance = appliance
         self.client = genai.Client(api_key=api_keys()[0])
@@ -162,7 +164,7 @@ class GuideSession:
         # Live mode knows only the TV loop; auto-detect and other appliances use turn mode.
         if _live_unavailable or self.lang not in LIVE_LANGS or self.appliance != "tv":
             from turn_mode import TurnGuide
-            await TurnGuide(self.ws, self.nav, self.lang, self.appliance).run()
+            await TurnGuide(self.ws, self.nav, self.lang, self.appliance, self.autoclose).run()
             return
         listed = await live_models(self.client)
         candidates = []
@@ -183,7 +185,7 @@ class GuideSession:
         _live_unavailable = True
         log.warning("No Gemini Live model for this key (%s): switching to turn mode", str(last_exc)[:200])
         from turn_mode import TurnGuide
-        await TurnGuide(self.ws, self.nav, self.lang, self.appliance).run()
+        await TurnGuide(self.ws, self.nav, self.lang, self.appliance, self.autoclose).run()
 
     async def _run_with(self, model: str) -> None:
         self.model = model
