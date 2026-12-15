@@ -95,7 +95,8 @@ function Wait-Link($pattern, $files, $proc, $seconds) {
     return $null
 }
 function Test-Link($link) {
-    try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$link/health").StatusCode -eq 200 }
+    # Our /health answers {"ok":true}; any other page (an ad, a service's home page) does not.
+    try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$link/health").Content -match '"ok"\s*:\s*true' }
     catch { return $false }
 }
 
@@ -120,23 +121,55 @@ foreach ($attempt in 1..3) {
     }
     Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue
     $url = $null
-    if (Select-String -Path $cfFiles -Pattern "429" -Quiet -ErrorAction SilentlyContinue) { Write-Host "  Cloudflare says: too many tunnels today (429)." }
+    if (Select-String -Path $cfFiles -Pattern "429" -Quiet -ErrorAction SilentlyContinue) {
+        # Rate limited for this internet connection: retrying now only spends more time.
+        Write-Host "  Cloudflare says: too many tunnels from this connection today (429). Skipping to the next option."
+        break
+    }
     if ($attempt -lt 3) { Write-Host "  Waiting $(20 * $attempt) s before trying again..."; Start-Sleep -Seconds (20 * $attempt) }
 }
 
+# Fallbacks over ssh (built into Windows 10/11). Pinggy first: it listens on port 443, which
+# networks rarely block (the university/office network here blocked Cloudflare's port 7844
+# and ssh's port 22). Free pinggy tunnels close after about an hour: just start again.
 if (-not $ready -and (Get-Command ssh -ErrorAction SilentlyContinue)) {
-    Write-Host "Cloudflare did not work. Trying localhost.run instead..."
-    $lrFiles = @("$logs\lhr.out", "$logs\lhr.err")
-    Remove-Item $lrFiles -ErrorAction SilentlyContinue
-    $tunnel = Start-Process -FilePath "ssh" -ArgumentList "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", `
-        "-o", "BatchMode=yes", "-R", "80:127.0.0.1:8000", "nokey@localhost.run" `
-        -NoNewWindow -PassThru -RedirectStandardOutput "$logs\lhr.out" -RedirectStandardError "$logs\lhr.err"
-    $url = Wait-Link "https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(lhr\.life|lhr\.rocks|localhost\.run)" $lrFiles $tunnel 30
-    if ($url) {
-        for ($i = 0; $i -lt 15 -and -not $ready; $i++) { $ready = Test-Link $url; if (-not $ready) { Start-Sleep -Seconds 2 } }
+    # A throwaway ssh key, so the services do not ask for a password (they accept any key).
+    $key = Join-Path $root "bin\tunnel_key"
+    if (-not (Test-Path $key)) {
+        New-Item -ItemType Directory -Force (Join-Path $root "bin") | Out-Null
+        Start-Process -FilePath "ssh-keygen" -ArgumentList "-q", "-t", "ed25519", "-f", "`"$key`"", "-N", '""' -NoNewWindow -Wait
+    }
+    $common = @("-T", "-i", "`"$key`"", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=15")
+    $fallbacks = @(
+        # Pinggy listens on port 443, which networks rarely block. Free links last 60 minutes.
+        @{ name = "Pinggy"; log = "pinggy"; pattern = "https://[a-z0-9-]+\.run\.pinggy-free\.link|https://[a-z0-9-]+\.free\.pinggy\.net";
+           args = $common + @("-p", "443", "-R0:127.0.0.1:8000", "free.pinggy.io") },
+        # localhost.run: port 22; its free tier is often slowed down, so it is the last resort.
+        @{ name = "localhost.run"; log = "lhr"; pattern = "https://[a-z0-9-]+(\.app)?\.lhr\.life";
+           args = $common + @("-R", "80:127.0.0.1:8000", "nokey@localhost.run") }
+    )
+    foreach ($fb in $fallbacks) {
+        if ($ready) { break }
+        Write-Host "Trying $($fb.name)..."
+        $out = "$logs\$($fb.log).out"
+        Remove-Item $out, "$logs\$($fb.log).err" -ErrorAction SilentlyContinue
+        $tunnel = Start-Process -FilePath "ssh" -ArgumentList $fb.args -NoNewWindow -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError "$logs\$($fb.log).err"
+        # The link is printed on standard output only (the .err file holds other addresses).
+        $url = Wait-Link $fb.pattern @($out) $tunnel 30
+        if ($url) {
+            for ($i = 0; $i -lt 15 -and -not $ready; $i++) { $ready = Test-Link $url; if (-not $ready) { Start-Sleep -Seconds 2 } }
+        }
+        if (-not $ready) { Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue; $url = $null }
     }
 }
-if (-not $url) { $url = "(tunnel failed - see logs\tunnel.err and logs\lhr.err)" }
+if (-not $ready) {
+    Write-Host ""
+    Write-Host ">>> No tunnel could start on this network. Connect this PC to your phone's hotspot"
+    Write-Host ">>> (mobile data does not block these services) and run this again."
+}
+if (-not $url) { $url = "(tunnel failed - see the logs folder)" }
 Write-Host ""
 Write-Host "=============================================="
 Write-Host " Ezra is running."
