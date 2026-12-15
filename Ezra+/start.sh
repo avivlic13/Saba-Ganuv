@@ -40,7 +40,7 @@ export DEBUG_TOKEN=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 10)
 SERVER=$!
 trap 'kill $SERVER $TUNNEL 2>/dev/null' EXIT
 sleep 3
-"$CF" tunnel --no-autoupdate --url http://localhost:8000 > logs/tunnel.out 2>&1 &
+"$CF" tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8000 > logs/tunnel.out 2>&1 &
 TUNNEL=$!
 for i in $(seq 1 30); do
   URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' logs/tunnel.out | head -1)

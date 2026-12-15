@@ -78,16 +78,35 @@ $server = Start-Process -FilePath $python -ArgumentList "-m", "uvicorn", "main:a
     -WorkingDirectory (Join-Path $root "backend") -NoNewWindow -PassThru `
     -RedirectStandardOutput "$logs\uvicorn.out" -RedirectStandardError "$logs\uvicorn.err"
 Start-Sleep -Seconds 3
-$tunnel = Start-Process -FilePath $cf -ArgumentList "tunnel", "--no-autoupdate", "--url", "http://localhost:8000" `
+# 127.0.0.1, not "localhost": on Windows "localhost" can mean the IPv6 address, where the
+# server does not listen. http2: QUIC (UDP) timed out on this network and delayed the tunnel.
+$tunnel = Start-Process -FilePath $cf -ArgumentList "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000" `
     -NoNewWindow -PassThru -RedirectStandardOutput "$logs\tunnel.out" -RedirectStandardError "$logs\tunnel.err"
+# The link appears in the log ~30 s BEFORE the tunnel works. A phone that opens it too early
+# gets "site can't be reached" and may remember that for minutes. So: wait for the link, then
+# for "Registered tunnel connection", then until the link really answers.
 $url = $null
-for ($i = 0; $i -lt 30 -and -not $url; $i++) {
+Write-Host "Starting the tunnel (up to a minute)..."
+for ($i = 0; $i -lt 60 -and -not $url; $i++) {
     Start-Sleep -Seconds 1
     foreach ($f in "$logs\tunnel.err", "$logs\tunnel.out") {
         if (Test-Path $f) {
             $m = Select-String -Path $f -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" | Select-Object -First 1
             if ($m) { $url = $m.Matches[0].Value }
         }
+    }
+}
+$ready = $false
+if ($url) {
+    for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+        $reg = Select-String -Path "$logs\tunnel.err", "$logs\tunnel.out" -Pattern "Registered tunnel connection" -Quiet
+        if ($reg) {
+            try {
+                $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$url/health"
+                if ($r.StatusCode -eq 200) { $ready = $true }
+            } catch { }
+        }
+        if (-not $ready) { Start-Sleep -Seconds 2 }
     }
 }
 if (-not $url) { $url = "(tunnel failed - see logs\tunnel.err)" }
@@ -100,6 +119,10 @@ Write-Host " Live TV help:    $url/tv/"
 Write-Host " Keep this window open. Ctrl+C to stop."
 Write-Host " Debug key:       $env:DEBUG_TOKEN"
 Write-Host "=============================================="
+if ($url -like "https://*" -and -not $ready) {
+    Write-Host " WARNING: the link does not answer yet from this PC. Wait a minute before opening it."
+    Write-Host " If the phone says the site can't be reached: wait 30 s, then turn the phone's Wi-Fi off and on."
+}
 if ($url -like "https://*") {
     Write-Host " Scan with the phone camera to open Ezra+:"
     & $python -c "import qrcode,sys; q=qrcode.QRCode(border=1); q.add_data(sys.argv[1]); q.print_ascii(invert=True)" "$url/tv/"

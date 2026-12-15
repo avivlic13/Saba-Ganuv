@@ -316,14 +316,39 @@ function pickVoice() {
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {}; // loads the voice list early
 
+let speechTimer = null;
 function speakFallback(text) {
   if (!window.speechSynthesis || !text) return;
   const u = new SpeechSynthesisUtterance(text);
   u.rate = 0.9;
+  u.volume = 1;
   u.lang = LANGS[LANG].bcp47;
   const v = pickVoice();
-  if (v) u.voice = v;
+  // Only voices on the phone itself: network voices fail silently on some Android phones.
+  if (v && v.localService !== false) u.voice = v;
+  u.onerror = (e) => (e.error === "interrupted" || e.error === "canceled") ? null : showDebug(`Voice error: ${e.error || "unknown"} (${LANGS[LANG].bcp47}, ${speechSynthesis.getVoices().length} voices)`);
+  // Chrome on Android can get stuck "paused"; resume before and during speech.
+  speechSynthesis.resume();
   speechSynthesis.speak(u);
+  clearInterval(speechTimer);
+  speechTimer = setInterval(() => {
+    if (!speechSynthesis.speaking) { clearInterval(speechTimer); return; }
+    speechSynthesis.resume();
+  }, 5000);
+}
+
+// Chrome only lets a page speak after a tap. Speak a silent word INSIDE the tap on the start
+// button, so the voice is unlocked for the whole session (before the camera prompt).
+function unlockSpeech() {
+  if (!window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    u.lang = LANGS[LANG].bcp47;
+    speechSynthesis.speak(u);
+    speechSynthesis.getVoices();
+  } catch (_) {}
 }
 
 async function playCue(press, lead) {
@@ -633,6 +658,14 @@ applyLang();
 const settingsEl = $("settings");
 const autocloseEl = $("autoclose");
 $("settingsBtn").addEventListener("click", () => { autocloseEl.checked = AUTOCLOSE; settingsEl.hidden = false; });
+$("voiceTest").addEventListener("click", () => {
+  unlockSpeech();
+  const n = window.speechSynthesis ? speechSynthesis.getVoices().length : 0;
+  const v = pickVoice();
+  $("voiceInfo").textContent = !window.speechSynthesis ? "No voice support in this browser"
+    : `${n} voices; ${LANGS[LANG].bcp47}: ${v ? v.name + (v.localService === false ? " (network)" : "") : "none found"}`;
+  setTimeout(() => speakFallback(LANG === "he" ? "שלום, זו בדיקת קול. שומעים אותי?" : "Hello, this is a voice test. Can you hear me?"), 300);
+});
 $("settingsDone").addEventListener("click", () => {
   AUTOCLOSE = autocloseEl.checked;
   try { localStorage.setItem("ezra_autoclose", AUTOCLOSE ? "1" : "0"); } catch (_) {}
@@ -641,6 +674,7 @@ $("settingsDone").addEventListener("click", () => {
 $("settings").dir = LANGS[LANG].dir;
 
 startBtn.addEventListener("click", () => {
+  unlockSpeech();
   start().catch((err) => {
     showStartError(`Start failed: ${err && (err.name + ": " + err.message)}`);
   });

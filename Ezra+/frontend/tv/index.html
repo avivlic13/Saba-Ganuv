@@ -85,6 +85,8 @@
 #settings .hint{color:var(--muted)}
 #settings .row{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--raised);
   border-radius:18px;padding:16px}
+#settings .small{font:inherit;font-weight:700;min-height:48px;padding:6px 18px;border-radius:14px;
+  border:2px solid var(--pri);background:transparent;color:var(--ink);cursor:pointer}
 #settings .toggle input{width:34px;height:34px;flex:none;accent-color:var(--pri)}
 #settings .done{font:inherit;font-weight:800;font-size:22px;min-height:64px;border:0;border-radius:20px;
   background:var(--acc);color:#1e2a33;cursor:pointer}
@@ -159,6 +161,9 @@
       </div></div>
     <label class="row toggle"><span data-he="לסיים לבד כשאומרים &quot;תודה&quot; אחרי שהצלחנו" data-en="Finish by itself when the user says &quot;thank you&quot; after success">לסיים לבד כשאומרים "תודה" אחרי שהצלחנו</span>
       <input type="checkbox" id="autoclose"></label>
+    <div class="row"><span data-he="בדיקת קול" data-en="Voice test">בדיקת קול</span>
+      <button type="button" id="voiceTest" class="small" data-he="השמע" data-en="Play">השמע</button></div>
+    <p class="hint" id="voiceInfo" dir="ltr"></p>
     <button type="button" id="settingsDone" class="done" data-he="שמירה" data-en="Save">שמירה</button>
   </div>
 
