@@ -73,43 +73,70 @@ New-Item -ItemType Directory -Force "logs" | Out-Null
 $logs = Join-Path $root "logs"
 # Debug pages (/api/log, /api/probe ...) need this key; a new one each run.
 $env:DEBUG_TOKEN = -join ((48..57) + (97..122) | Get-Random -Count 10 | ForEach-Object { [char]$_ })
-Remove-Item "$logs\tunnel.out", "$logs\tunnel.err" -ErrorAction SilentlyContinue
 $server = Start-Process -FilePath $python -ArgumentList "-m", "uvicorn", "main:app", "--port", "8000" `
     -WorkingDirectory (Join-Path $root "backend") -NoNewWindow -PassThru `
     -RedirectStandardOutput "$logs\uvicorn.out" -RedirectStandardError "$logs\uvicorn.err"
 Start-Sleep -Seconds 3
-# 127.0.0.1, not "localhost": on Windows "localhost" can mean the IPv6 address, where the
-# server does not listen. http2: QUIC (UDP) timed out on this network and delayed the tunnel.
-$tunnel = Start-Process -FilePath $cf -ArgumentList "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000" `
-    -NoNewWindow -PassThru -RedirectStandardOutput "$logs\tunnel.out" -RedirectStandardError "$logs\tunnel.err"
-# The link appears in the log ~30 s BEFORE the tunnel works. A phone that opens it too early
-# gets "site can't be reached" and may remember that for minutes. So: wait for the link, then
-# for "Registered tunnel connection", then until the link really answers.
-$url = $null
-Write-Host "Starting the tunnel (up to a minute)..."
-for ($i = 0; $i -lt 60 -and -not $url; $i++) {
-    Start-Sleep -Seconds 1
-    foreach ($f in "$logs\tunnel.err", "$logs\tunnel.out") {
-        if (Test-Path $f) {
-            $m = Select-String -Path $f -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" | Select-Object -First 1
-            if ($m) { $url = $m.Matches[0].Value }
+# Public https link for the phone. First choice: a Cloudflare quick tunnel. Quick tunnels
+# have no account and are rate limited: after many restarts in a day Cloudflare answers
+# "429 Tunnelstore request failed" for a while. Then: wait and retry, and finally fall back
+# to localhost.run (Windows' built-in ssh, also free and without an account).
+function Wait-Link($pattern, $files, $proc, $seconds) {
+    for ($i = 0; $i -lt $seconds; $i++) {
+        Start-Sleep -Seconds 1
+        foreach ($f in $files) {
+            if (Test-Path $f) {
+                $m = Select-String -Path $f -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($m) { return $m.Matches[0].Value }
+            }
         }
+        if ($proc.HasExited) { return $null }
+    }
+    return $null
+}
+function Test-Link($link) {
+    try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$link/health").StatusCode -eq 200 }
+    catch { return $false }
+}
+
+$url = $null; $ready = $false; $tunnel = $null
+$cfFiles = @("$logs\tunnel.err", "$logs\tunnel.out")
+foreach ($attempt in 1..3) {
+    Write-Host "Starting the Cloudflare tunnel (attempt $attempt of 3)..."
+    Remove-Item $cfFiles -ErrorAction SilentlyContinue
+    # 127.0.0.1, not "localhost": on Windows "localhost" can mean the IPv6 address, where the
+    # server does not listen. http2: QUIC (UDP) timed out on this network.
+    $tunnel = Start-Process -FilePath $cf -ArgumentList "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000" `
+        -NoNewWindow -PassThru -RedirectStandardOutput "$logs\tunnel.out" -RedirectStandardError "$logs\tunnel.err"
+    $url = Wait-Link "https://[a-z0-9-]+\.trycloudflare\.com" $cfFiles $tunnel 40
+    if ($url) {
+        # The link appears ~30 s BEFORE it works; a phone that opens it too early may remember
+        # the failure for minutes. So wait until it really answers.
+        for ($i = 0; $i -lt 45 -and -not $ready; $i++) {
+            if (Select-String -Path $cfFiles -Pattern "Registered tunnel connection" -Quiet -ErrorAction SilentlyContinue) { $ready = Test-Link $url }
+            if (-not $ready) { Start-Sleep -Seconds 2 }
+        }
+        if ($ready) { break }
+    }
+    Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue
+    $url = $null
+    if (Select-String -Path $cfFiles -Pattern "429" -Quiet -ErrorAction SilentlyContinue) { Write-Host "  Cloudflare says: too many tunnels today (429)." }
+    if ($attempt -lt 3) { Write-Host "  Waiting $(20 * $attempt) s before trying again..."; Start-Sleep -Seconds (20 * $attempt) }
+}
+
+if (-not $ready -and (Get-Command ssh -ErrorAction SilentlyContinue)) {
+    Write-Host "Cloudflare did not work. Trying localhost.run instead..."
+    $lrFiles = @("$logs\lhr.out", "$logs\lhr.err")
+    Remove-Item $lrFiles -ErrorAction SilentlyContinue
+    $tunnel = Start-Process -FilePath "ssh" -ArgumentList "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", `
+        "-o", "BatchMode=yes", "-R", "80:127.0.0.1:8000", "nokey@localhost.run" `
+        -NoNewWindow -PassThru -RedirectStandardOutput "$logs\lhr.out" -RedirectStandardError "$logs\lhr.err"
+    $url = Wait-Link "https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(lhr\.life|lhr\.rocks|localhost\.run)" $lrFiles $tunnel 30
+    if ($url) {
+        for ($i = 0; $i -lt 15 -and -not $ready; $i++) { $ready = Test-Link $url; if (-not $ready) { Start-Sleep -Seconds 2 } }
     }
 }
-$ready = $false
-if ($url) {
-    for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
-        $reg = Select-String -Path "$logs\tunnel.err", "$logs\tunnel.out" -Pattern "Registered tunnel connection" -Quiet
-        if ($reg) {
-            try {
-                $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$url/health"
-                if ($r.StatusCode -eq 200) { $ready = $true }
-            } catch { }
-        }
-        if (-not $ready) { Start-Sleep -Seconds 2 }
-    }
-}
-if (-not $url) { $url = "(tunnel failed - see logs\tunnel.err)" }
+if (-not $url) { $url = "(tunnel failed - see logs\tunnel.err and logs\lhr.err)" }
 Write-Host ""
 Write-Host "=============================================="
 Write-Host " Ezra is running."
@@ -129,6 +156,6 @@ if ($url -like "https://*") {
 }
 try { Wait-Process -Id $server.Id }
 finally {
-    Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue
+    if ($tunnel) { Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue }
     Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
 }
