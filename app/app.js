@@ -19,6 +19,8 @@ const SAY = {
   blurry: "אני לא מצליח לקרוא את המסך של השלט. קרבו אליו את הטלפון, והחזיקו אותו יציב.",
   giveUp: "עדיין קשה לי לקרוא את השלט. נסו להדליק אור בחדר, או להזיז את השלט כך שלא יהיה עליו ברק, ואז לחצו על הכפתור לצילום.",
   noButton: "אני לא רואה את הכפתור הנכון. התרחקו קצת, כך שרואים את כל השלט.",
+  several: "אני רואה כמה שלטים. כוונו את הטלפון רק אל השלט שלכם.",
+  cover: "אני לא רואה את הכפתור הנכון. ייתכן שהוא מתחת למכסה. פתחו בעדינות את המכסה של השלט, וכוונו אליו שוב.",
   same: "התצוגה לא השתנתה. ננסה שוב.",
   sameTv: "נראה שהמסך לא זז. ננסה שוב.",
   scam: "עצרו רגע. המסך מבקש פרטים אישיים או כסף. אל תכתבו כלום, ודברו קודם עם מישהו שאתם סומכים עליו.",
@@ -252,7 +254,7 @@ async function guard(alive, work) {
   try { await work(); } catch (e) {
     if (!alive()) return;
     console.warn(e);
-    status(""); say(SAY[e.kind] || SAY.busy); buttons({ shoot: !!S.job });
+    status(""); say(SAY[e.kind] || SAY.busy); buttons({ shoot: !!S.job }); $("shoot").onclick = () => again("");
   }
 }
 
@@ -331,23 +333,47 @@ function cropDisplay(photo, b) {
   return c;
 }
 
+function cropButtons(photo, bs) {
+  const m = 50, area = [Math.max(0, Math.min(...bs.map((b) => b[0])) - m), Math.max(0, Math.min(...bs.map((b) => b[1])) - m),
+    Math.min(1000, Math.max(...bs.map((b) => b[2])) + m), Math.min(1000, Math.max(...bs.map((b) => b[3])) + m)];
+  const x = area[1] / 1000 * photo.width, y = area[0] / 1000 * photo.height, w = (area[3] - area[1]) / 1000 * photo.width, h = (area[2] - area[0]) / 1000 * photo.height;
+  const c = document.createElement("canvas"), s = 1100 / Math.max(w, h);
+  c.width = w * s; c.height = h * s; c.getContext("2d").drawImage(photo, x, y, w, h, 0, 0, c.width, c.height);
+  return { crop: jpeg(c), area };
+}
+
 async function acTurn(photo, r, alive) {
+  if (r.device === "several") return S.misses++ < 2 ? aim(SAY.several, alive) : stuck(SAY.several);
   if (!["ac_remote", "ac_wall_panel"].includes(r.device)) {
     return S.misses++ < 2 ? aim(SAY.aimRemote, alive) : stuck(SAY.aimRemote);
   }
   // The display is read a second time, enlarged. If the two readings differ, a stronger model decides.
-  let sure = null;
+  let sure = { mode: "unclear", temperature: null };
+  // At the same time, an enlarged look at the buttons, so the mark sits exactly on the right one.
+  const bs = r.buttons.map((b) => b.box).filter(L.goodBox);
+  let located = null;
+  if (bs.length && !L.nextAc(S.goal, r).done) {
+    const { crop, area } = cropButtons(photo, bs);
+    located = AI.locateButtons(crop).then((b) => L.mergeButtons(r.buttons, b, area)).catch(() => r.buttons);
+  }
   if (L.goodBox(r.display_box) && r.sharp !== false) {
     const crop = jpeg(cropDisplay(photo, r.display_box), 0.9), seen = [r];
-    seen.push(await AI.confirmDisplay(crop)); if (!alive()) return;
-    sure = L.agree(seen);
-    if (!sure) { seen.push(await AI.confirmDisplay(crop, AI.ORDER.third).catch(() => ({ mode: "unclear" }))); if (!alive()) return; sure = L.agree(seen); }
+    const more = async (order) => { seen.push(await AI.confirmDisplay(crop, order).catch((e) => { if (seen.length < 2) throw e; return { mode: "unclear", temperature: null }; })); sure = L.agree(seen); };
+    await more(); if (!alive()) return;
+    if (seen[0].mode !== seen[1].mode || (seen[0].temperature ?? null) !== (seen[1].temperature ?? null)) { await more(AI.ORDER.third); if (!alive()) return; }
   }
-  if (!sure || !L.acReadable({ ...sure, sharp: true })) return S.misses++ < 2 ? aim(SAY.blurry, alive) : stuck(SAY.giveUp);
-  r = { ...r, mode: sure.mode, temperature: sure.temperature };
-  S.misses = 0;
+  if (r.sharp === false || !L.acReadable(sure, S.goal)) return S.misses++ < 2 ? aim(SAY.blurry, alive) : stuck(SAY.giveUp);
+  r = { ...r, mode: sure.mode, temperature: sure.temperature, buttons: located ? await located : r.buttons };
+  if (!alive()) return;
 
   let note = "";
+  // The mode cannot be read from the photo, so the user is asked to look.
+  if (S.step?.until?.mode && !L.known(r)) {
+    const m = S.step.until.mode; status(""); freeze(photo, r.display_box, r.buttons.map((b) => b.box)); showTarget(null);
+    say(`האם רואים על השלט סימן של ${L.MODE[m].sign}?`);
+    const go = (yes) => { const a = begin(); S.step = null; guard(a, () => acStep(photo, yes ? { ...r, mode: m } : r, "", a)); };
+    return buttons({ choices: [{ label: "כן", go: () => go(true) }, { label: "לא", go: () => go(false) }] });
+  }
   if (S.step && L.sameDisplay(S.before, r)) {
     if (++S.same >= 2) return startProblem("remote_dead", photo, Promise.resolve(r), alive);
     note = SAY.same + " ";
@@ -377,11 +403,11 @@ function acStep(photo, r, note, alive) {
     return finish(L.acDoneSentence(S.goal, r));
   }
   const b = L.findButton(r, step.role), boxes = r.buttons.map((x) => x.box);
-  if (!b) return S.misses++ < 2 ? aim(SAY.noButton, alive) : stuck(SAY.noButton);
-  S.step = step; S.before = r;
+  if (!b) return S.misses++ < 1 ? aim(SAY.noButton, alive) : S.misses < 4 ? aim(SAY.cover, alive) : stuck(SAY.cover);
+  S.step = step; S.before = r; S.misses = 0;
   freeze(photo, b.box, [...boxes, r.display_box]);
   showTarget(step.until);
-  say(note + L.pressSentence(step, L.whereOnRemote(b.box, [...boxes, r.display_box])));
+  say(note + L.pressSentence(step, L.whereOnRemote(b.box, [...boxes, r.display_box], r.device_box)));
   buttons({ pressed: true });
 }
 function stuck(text) { status(""); S.misses = 0; live(); say(text); buttons({ shoot: true }); $("shoot").onclick = () => again(""); }

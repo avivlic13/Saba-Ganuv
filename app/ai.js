@@ -8,33 +8,37 @@ const FAST = "gemini-3.1-flash-lite", SECOND = "gemini-robotics-er-2-preview", T
 // FAST appears twice: when Google is loaded, a second try often answers before the first one.
 export const ORDER = {
   read: [FAST, SECOND, FAST, THIRD, STRONG, SPARE],
-  confirm: [FAST, SECOND, FAST, THIRD, STRONG],
-  third: [STRONG, SECOND, THIRD],
+  confirm: [FAST, SECOND, FAST, THIRD, STRONG, SPARE],
+  third: [STRONG, SECOND, THIRD, FAST, SPARE],
   understand: [FAST, SECOND, FAST, THIRD, STRONG, SPARE],
-  plan: [SECOND, STRONG, THIRD, FAST, FAST],
+  plan: [SECOND, STRONG, THIRD, FAST, FAST, SPARE],
 };
 const HEDGE_MS = 2800, LIMIT_MS = 25000;
 
 export class AiError extends Error { constructor(kind) { super(kind); this.kind = kind; } }
 
 const str = (...e) => (e.length ? { type: "STRING", enum: e } : { type: "STRING" });
-const box = { type: "ARRAY", items: { type: "INTEGER" } };
+const box = { type: "ARRAY", items: { type: "INTEGER" }, minItems: 4, maxItems: 4 };
 const obj = (properties, optional = []) => ({ type: "OBJECT", properties, required: Object.keys(properties).filter((k) => !optional.includes(k)) });
 const maybe = (t) => ({ ...t, nullable: true });
 
 // ---------- 1. read the photo, without knowing what the user wants ----------
 export const READ_PROMPT = `You read photos of home devices. Report ONLY what is visible in this photo. You are not told what the user wants, so do not guess.
 LCD displays often show every symbol faintly all the time. Only symbols that are clearly DARK (as dark as the digits) are active. Compare the darkness of all the mode symbols with each other before you answer. If you cannot tell, answer "unclear".
-Mode symbols: snowflake = cool, sun = heat, drop = dry, fan blades = fan, letter A or circle of arrows = auto. If the digits are not dark either, the unit is off.
+Mode symbols: snowflake = cool, sun = heat, drop = dry, fan blades = fan, letter A or circle of arrows = auto. If the digits are not dark either, or the display is blank, the unit is off.
+Do not be fooled: a light bulb (round top, narrow base) is the backlight, NOT a sun. The word AUTO in its own area, or near a fan, fan-speed bars or air-flow arrows, is the fan speed, NOT the mode. Fan blades next to speed bars are the fan speed. If none of the real mode symbols is on the display, answer "not_shown". If exactly one real mode symbol is darker than the others, that is the mode, even if the picture is blurry. If several mode symbols are equally dark, answer "unclear".
 "temperature" is the large set temperature, not the clock and not a timer.
 "visible_problem": only if the photo itself shows one, else "none".
-Return JSON. Boxes are [ymin, xmin, ymax, xmax], 0-1000. Give the box of the physical button itself, not its label.`;
+Return JSON. Boxes are [ymin, xmin, ymax, xmax], 0-1000. Give the box of the physical button itself, not its label.
+One long button may raise and lower the temperature (printed TEMP, or with arrows at its two ends). Return it as two buttons: temp_up with the box of the upper half, temp_down with the box of the lower half. On an air conditioner, arrows or + and - in the main ring are temp_up and temp_down.
+If the photo shows more than one remote control, "device" is "several".`;
 export const READ_SCHEMA = obj({
-  device: str("ac_remote", "ac_wall_panel", "ac_unit", "tv_screen", "tv_remote", "other", "none"),
+  device: str("ac_remote", "ac_wall_panel", "ac_unit", "tv_screen", "tv_remote", "several", "other", "none"),
   sharp: { type: "BOOLEAN" },
+  device_box: box,
   display_box: box,
   mode_evidence: str(),
-  mode: str("cool", "heat", "dry", "fan", "auto", "off", "unclear"),
+  mode: str("cool", "heat", "dry", "fan", "auto", "off", "not_shown", "unclear"),
   temperature: maybe({ type: "INTEGER" }),
   visible_problem: str("none", "tv_no_signal", "tv_no_internet", "low_battery", "error_code"),
   buttons: { type: "ARRAY", items: obj({
@@ -43,8 +47,14 @@ export const READ_SCHEMA = obj({
     printed: str(), box }) },
 });
 
-const CONFIRM_PROMPT = `This is the display of an air conditioner controller, enlarged. ` + READ_PROMPT.split("\n").slice(1, 4).join("\n") + "\nReturn JSON.";
-const CONFIRM_SCHEMA = obj({ mode_evidence: str(), mode: READ_SCHEMA.properties.mode, temperature: READ_SCHEMA.properties.temperature });
+const CONFIRM_PROMPT = `This is the display of an air conditioner controller, enlarged. ` + READ_PROMPT.split("\n").slice(1, 5).join("\n") + '\n"symbols": first list every symbol on the display with its exact shape and whether it is dark or faint. For anything sun-like, say whether it has a base (a light bulb) or is a plain circle with rays all the way round.\nReturn JSON.';
+const CONFIRM_SCHEMA = obj({ symbols: str(), mode_evidence: str(), mode: READ_SCHEMA.properties.mode, temperature: READ_SCHEMA.properties.temperature });
+
+// The buttons again, enlarged, for an exact place to mark.
+const LOCATE_PROMPT = `This is the button area of an air conditioner controller. Find these buttons: mode, power, temp_up, temp_down. Read the printed label or symbol of each button before you answer. A label is often printed ABOVE or BELOW its button: look at the spacing of the whole column to see which label belongs to which button, and give the box of the button that is pressed, not of the label. The box must be centred on the printed symbol when the symbol is on the button itself, also for arrows on a round ring.
+mode = printed MODE or מצב, never a button with only a fan on it (that is the fan speed). temp_up and temp_down = + and -, or up and down arrows, for the temperature (not for swing, timer or fan). If one long button does both, temp_up is its upper half and temp_down its lower half.
+Leave out a button that is not visible. Boxes are [ymin, xmin, ymax, xmax], 0-1000. Return JSON.`;
+const LOCATE_SCHEMA = { type: "ARRAY", items: obj({ role: str("mode", "power", "temp_up", "temp_down"), printed: str(), box }) };
 
 // ---------- 2. understand what the user said ----------
 const PROBLEM_IDS = ["ac_not_cooling", "ac_not_heating", "ac_wont_start", "ac_leak", "ac_noise_smell", "remote_dead", "tv_no_signal", "tv_no_sound", "tv_wont_start", "tv_no_internet"];
@@ -85,7 +95,7 @@ const PLAN_SCHEMA = obj({
   highlighted: str(), target_text: str(), goal_reached: { type: "BOOLEAN" }, scam_risk: { type: "BOOLEAN" },
   press: str("none", "device_button", "up", "down", "left", "right", "ok", "back", "home", "input", "menu", "settings", "power",
     "volume_up", "volume_down", "mute", "subtitles"),
-  box, say_he: str(),
+  box: { ...box, minItems: 0 }, say_he: str(),
 });
 
 // ---------- calling Gemini ----------
@@ -99,19 +109,19 @@ function midnightPacific() {      // the free daily quota renews at midnight in 
   return Date.now() + (m - p);
 }
 
-async function once(key, model, parts, schema, signal) {
+async function once(key, model, parts, schema, signal, careful) {
   const generationConfig = { responseMimeType: "application/json", responseSchema: schema, temperature: 0,
-    thinkingConfig: { thinkingLevel: model === FAST || model === SPARE ? "minimal" : "low" } };
+    thinkingConfig: { thinkingLevel: careful ? "high" : model === FAST || model === SPARE ? "minimal" : "low" } };
   const r = await fetch(API + model + ":generateContent", { method: "POST", signal,
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }) });
   if (!r.ok) {
     const text = await r.text().catch(() => "");
     const slot = key + "|" + model;
-    if (r.status === 429) { resting.set(slot, /PerDay/i.test(text) ? midnightPacific() : Date.now() + 60000); throw new AiError("quota"); }
+    if (r.status === 429) { resting.set(slot, /PerDay/i.test(text) ? midnightPacific() : Date.now() + Math.min(60, Number(text.match(/"retryDelay":\s*"([\d.]+)s/)?.[1]) || 30) * 1000); throw new AiError(/PerDay/i.test(text) ? "quota" : "busy"); }
     if (r.status === 404) { resting.set(slot, Infinity); throw new AiError("busy"); }
     if (r.status === 401 || r.status === 403 || (r.status === 400 && /API.?KEY/i.test(text))) throw new AiError("badkey");
-    if (r.status === 503 || r.status === 500) resting.set(slot, Date.now() + 8000);
+    if (r.status === 503 || r.status === 500) resting.set(slot, Date.now() + 2500);
     throw new AiError("busy");
   }
   const d = await r.json();
@@ -121,36 +131,45 @@ async function once(key, model, parts, schema, signal) {
 
 // Start with the first model. If it fails, move on at once. If it is only slow,
 // start the next one beside it and take whichever answers first.
-export async function ask(order, parts, schema) {
+export async function ask(order, parts, schema, careful = false) {
   if (!keys.length) throw new AiError("nokey");
   const queue = [], fill = () => { for (const m of order) for (const k of keys) if ((resting.get(k + "|" + m) || 0) <= Date.now()) queue.push([k, m]); };
   fill();
-  if (!queue.length) throw new AiError([...resting.values()].some((t) => t < Date.now() + 90000) ? "busy" : "quota");
+  // Only when every model is out for a long time is the free quota really finished.
+  const spent = () => order.every((m) => keys.every((k) => (resting.get(k + "|" + m) || 0) > Date.now() + 600000));
+  if (spent()) throw new AiError("quota");
   return new Promise((resolve, reject) => {
-    const running = new Set(); let over = false, timer = null, secondRound = false; const kinds = [];
+    const running = new Set(); let over = false, timer = null, rounds = 0; const kinds = [];
     const finish = (f, v) => { if (over) return; over = true; clearTimeout(timer); clearTimeout(limit); running.forEach((c) => c.abort()); f(v); };
-    const limit = setTimeout(() => finish(reject, new AiError(navigator.onLine === false ? "offline" : "slow")), LIMIT_MS);
+    const limit = setTimeout(() => finish(reject, new AiError(navigator.onLine === false || (kinds.length && kinds.every((k) => k === "offline")) ? "offline" : "busy")), LIMIT_MS);
     const start = () => {
       clearTimeout(timer);
       if (over) return;
       if (!queue.length) {
-        if (running.size) return;
-        // Everything was overloaded: these spikes are short, so wait a moment and go round once more.
-        if (!secondRound && kinds.includes("busy")) { secondRound = true; timer = setTimeout(() => { for (const [s, t] of resting) if (t < Date.now() + 8000) resting.delete(s); fill(); start(); }, 3000); return; }
-        finish(reject, new AiError(["badkey", "quota", "busy", "offline"].find((k) => kinds.includes(k)) || "busy"));
+        if (running.size) {               // still waiting: a hung request must not block the rest, so keep trying beside it
+          if (running.size < 4 && rounds++ < 6) timer = setTimeout(() => { fill(); start(); }, HEDGE_MS);
+          return;
+        }
+        // Overload spikes and per-minute limits are short: wait for the first model to be free again, until the time limit.
+        if (!kinds.includes("badkey") && !spent() && rounds++ < 6) {
+          const next = Math.min(...order.flatMap((m) => keys.map((k) => resting.get(k + "|" + m) || 0)));
+          timer = setTimeout(() => { fill(); start(); }, Math.max(1500, next - Date.now() + 50));
+          return;
+        }
+        finish(reject, new AiError(kinds.includes("badkey") ? "badkey" : spent() ? "quota" : kinds.includes("busy") ? "busy" : "offline"));
         return;
       }
       const [k, m] = queue.shift();
       if ((resting.get(k + "|" + m) || 0) > Date.now()) return start();
       const ctl = new AbortController();
       running.add(ctl);
-      once(k, m, parts, schema, ctl.signal).then((v) => finish(resolve, v), (e) => {
+      once(k, m, parts, schema, ctl.signal, careful).then((v) => finish(resolve, v), (e) => {
         running.delete(ctl);
         if (over) return;
         kinds.push(e.kind || "offline");
         start();
       });
-      timer = setTimeout(start, HEDGE_MS);
+      timer = setTimeout(start, careful ? HEDGE_MS * 2.2 : HEDGE_MS);
     };
     start();
   });
@@ -158,7 +177,9 @@ export async function ask(order, parts, schema) {
 
 const img = (b64) => ({ inline_data: { mime_type: "image/jpeg", data: b64 } });
 export const readPhoto = (photo) => ask(ORDER.read, [img(photo), { text: READ_PROMPT }], READ_SCHEMA);
-export const confirmDisplay = (crop, order = ORDER.confirm) => ask(order, [img(crop), { text: CONFIRM_PROMPT }], CONFIRM_SCHEMA);
+export const confirmDisplay = (crop, order = ORDER.confirm) => ask(order, [img(crop), { text: CONFIRM_PROMPT }], CONFIRM_SCHEMA, true);
+
+export const locateButtons = (crop) => ask(ORDER.confirm, [img(crop), { text: LOCATE_PROMPT }], LOCATE_SCHEMA);
 
 export function understand({ wav, text, question }) {
   const parts = [{ text: UNDERSTAND_PROMPT + (question ? `\nEzra had just said to them: "${question}"` : "") }];

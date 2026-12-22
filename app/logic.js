@@ -43,9 +43,9 @@ export function goodBox(b) {
 
 // Where the button is on the remote, in words. Colours are never used:
 // on many remotes all the buttons have the same one.
-export function whereOnRemote(box, all) {
-  const boxes = all.filter(goodBox);
-  if (!goodBox(box) || boxes.length < 3) return "";
+export function whereOnRemote(box, all, body = null) {
+  const boxes = goodBox(body) ? [body] : all.filter(goodBox);
+  if (!goodBox(box) || (!goodBox(body) && boxes.length < 3)) return "";
   const top = Math.min(...boxes.map((b) => b[0])), bottom = Math.max(...boxes.map((b) => b[2]));
   const left = Math.min(...boxes.map((b) => b[1])), right = Math.max(...boxes.map((b) => b[3]));
   const y = ((box[0] + box[2]) / 2 - top) / (bottom - top || 1);
@@ -57,8 +57,35 @@ export function whereOnRemote(box, all) {
 }
 
 export function findButton(reading, role) {
-  const hits = (reading.buttons || []).filter((b) => b.role === role && goodBox(b.box));
-  return hits[0] || null;
+  const same = { temp_up: ["temp_up", "up"], temp_down: ["temp_down", "down"] }[role] || [role];
+  for (const r of same) { const b = (reading.buttons || []).find((x) => x.role === r && goodBox(x.box)); if (b) return b; }
+  return null;
+}
+
+// Puts the second, enlarged look at the buttons together with the first one.
+// `area` is the part of the photo that was enlarged, 0-1000: [ymin, xmin, ymax, xmax].
+export function mergeButtons(first, located, area) {
+  const h = (area[2] - area[0]) / 1000, w = (area[3] - area[1]) / 1000;
+  const out = [];
+  for (const b of located || []) {
+    if (!goodBox(b.box) || out.some((x) => x.role === b.role)) continue;
+    if (b.role === "mode" && /fan|מאוורר/i.test(b.printed || "")) continue;
+    let box = [area[0] + b.box[0] * h, area[1] + b.box[1] * w, area[0] + b.box[2] * h, area[1] + b.box[3] * w];
+    // Arrows on a ring have no edge of their own, so keep both looks at them.
+    const old = findButton({ buttons: first }, b.role);
+    if (old && /[\^v∧∨˄˅▲▼]|arrow/i.test(b.printed || "") && Math.abs(old.box[0] - box[0]) < 60 && Math.abs(old.box[1] - box[1]) < 60)
+      box = box.map((n, i) => (i < 2 ? Math.min : Math.max)(n, old.box[i]));
+    out.push({ role: b.role, printed: b.printed, box });
+  }
+  // One long button for both directions, returned twice whole: use its halves.
+  const up = out.find((b) => b.role === "temp_up"), down = out.find((b) => b.role === "temp_down");
+  if (up && down && Math.abs(up.box[0] - down.box[0]) < 8 && Math.abs(up.box[2] - down.box[2]) < 8 && Math.abs(up.box[1] - down.box[1]) < 8) {
+    const mid = (up.box[0] + up.box[2]) / 2;
+    up.box = [up.box[0], up.box[1], mid, up.box[3]]; down.box = [mid, down.box[1], down.box[2], down.box[3]];
+  }
+  const keep = first.filter((b) => !["mode", "power", "temp_up", "temp_down", "up", "down"].includes(b.role));
+  // The enlarged look decides: a button it does not find is not marked.
+  return out.length ? [...out, ...keep] : first;
 }
 
 // ---------- Hebrew safety net for the few sentences the AI writes itself ----------
@@ -87,12 +114,18 @@ export function cleanHebrew(text) {
 
 // ---------- air conditioner ----------
 // goal: { power: "on"|"off"|null, mode, temp, feel: "colder"|"warmer"|null }
-export function acReadable(r) {
-  return r.sharp !== false && r.mode !== "unclear" && (r.mode === "off" || Number.isFinite(r.temperature) || r.mode === "fan" || r.mode === "dry");
+// Is the reading good enough for this request? A temperature request does not need the mode.
+export function acReadable(r, goal) {
+  if (r.mode === "off") return true;
+  if (goal.mode || goal.power === "off") return true;                      // an unknown mode is handled by asking the user to look
+  if (Number.isFinite(goal.temp) || goal.feel) return Number.isFinite(r.temperature) || ["fan", "dry"].includes(r.mode);
+  return known(r) || Number.isFinite(r.temperature);
 }
+export const known = (r) => r.mode === "off" || !!MODE[r.mode];
 
 export function describeAc(r) {
   if (r.mode === "off") return "המזגן כבוי";
+  if (!known(r)) return Number.isFinite(r.temperature) ? `על השלט כתוב ${r.temperature} מעלות` : "המזגן דולק";
   const t = Number.isFinite(r.temperature) ? `, על ${r.temperature} מעלות` : "";
   return `המזגן על ${MODE[r.mode].name}${t}`;
 }
@@ -122,7 +155,7 @@ export function settleGoal(goal, r) {
   }
   g.feel = null;
   if (Number.isFinite(r.temperature)) g.temp = clampTemp(r.temperature + (colder ? -2 : 2));
-  else g.mode = right;
+  else if (r.mode !== right) g.mode = right;
   return { goal: g };
 }
 
@@ -131,7 +164,7 @@ export function settleGoal(goal, r) {
 export function nextAc(goal, r) {
   if (goal.power === "off") return r.mode === "off" ? { done: true } : { role: "power", until: { power: "off" } };
   if (r.mode === "off") return { role: "power", until: { power: "on" } };
-  if (goal.mode && r.mode !== goal.mode) return { role: "mode", until: { mode: goal.mode } };
+  if (goal.mode && r.mode !== goal.mode) return { role: "mode", until: { mode: goal.mode }, look: !known(r) };
   if (Number.isFinite(goal.temp) && Number.isFinite(r.temperature)) {
     const want = clampTemp(goal.temp);
     if (r.temperature < want) return { role: "temp_up", until: { temp: want } };
@@ -141,17 +174,19 @@ export function nextAc(goal, r) {
   return { done: true };
 }
 
-// Two or three separate readings of the same display. Only an agreement counts.
+// Two or three separate readings of the same display. For the mode and for the
+// temperature, only a value that two readings agree on counts.
 export function agree(readings) {
-  for (let i = 0; i < readings.length; i++)
-    for (let j = i + 1; j < readings.length; j++)
-      if (readings[i].mode !== "unclear" && sameDisplay(readings[i], readings[j])) return readings[i];
-  return null;
+  const twice = (vals) => vals.find((v, i) => vals.indexOf(v) !== i);
+  const mode = twice(readings.map((r) => r.mode).filter((m) => m && m !== "unclear"));
+  const temperature = twice(readings.map((r) => r.temperature).filter((t) => t >= 10 && t <= 35));
+  return { mode: mode || "unclear", temperature: temperature ?? null };
 }
 
 export function pressSentence(step, place) {
   const at = place ? ` הוא ${place}.` : "";
   const u = step.until || {};
+  if (u.mode && step.look) return `הסתכלו על המסך של השלט. אם אין שם סימן של ${MODE[u.mode].sign}, לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שהוא מופיע.${at}`;
   if (u.mode) return `לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שמופיע על השלט סימן של ${MODE[u.mode].sign}.${at}`;
   if (u.temp) return `לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שכתוב על השלט ${u.temp}.${at}`;
   return `לחצו פעם אחת על הכפתור המסומן בתמונה. זה ${BUTTON[step.role]}.${at}`;

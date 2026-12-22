@@ -31,10 +31,21 @@ test("colder: lowers the number on cooling, asks one question on heating", () =>
   assert.equal(L.settleGoal(g({ feel: "warmer" }), r("off", null)).goal.mode, "heat");
   assert.equal(L.settleGoal(g({ feel: "colder" }), r("cool", 16)).goal.temp, 16);
 });
-test("two readings must agree", () => {
-  assert.equal(L.agree([r("auto", 23), r("heat", 23)]), null);
+test("two readings must agree, separately for mode and temperature", () => {
+  assert.deepEqual(L.agree([r("auto", 23), r("heat", 23)]), { mode: "unclear", temperature: 23 });
   assert.equal(L.agree([r("auto", 23), r("heat", 23), r("heat", 23)]).mode, "heat");
-  assert.equal(L.agree([r("unclear", 23), r("unclear", 23)]), null);
+  assert.equal(L.agree([r("cool", 88), r("cool", 25)]).temperature, null);
+});
+test("mode missing from the display: temperature still works, mode asks the user to look", () => {
+  const x = r("not_shown", 25);
+  assert.ok(L.acReadable(x, g({ temp: 22 }))); assert.ok(!L.acReadable(r("unclear", null), g({ temp: 22 })));
+  assert.equal(L.nextAc(g({ temp: 22 }), x).role, "temp_down");
+  const s = L.nextAc(g({ mode: "cool" }), x);
+  assert.ok(s.look); assert.match(L.pressSentence(s, ""), /הסתכלו/);
+  assert.doesNotMatch(L.describeAc(x), /undefined/);
+});
+test("ring arrows on an AC remote count as temperature buttons", () => {
+  assert.ok(L.findButton({ buttons: [{ role: "up", box: [1, 1, 50, 50] }] }, "temp_up"));
 });
 test("every sentence Ezra builds is Hebrew only, with no colours", () => {
   const all = [...Object.values(L.PROBLEMS).flatMap((p) => [...p.steps, p.end])];
@@ -54,4 +65,14 @@ test("where the button is", () => {
   assert.equal(L.whereOnRemote(all[2], all), "בחלק העליון של השלט, בצד ימין");
   assert.equal(L.whereOnRemote(all[3], all), "בחלק התחתון של השלט");
   assert.equal(L.whereOnRemote([1, 2], all), "");
+});
+test("enlarged look at the buttons", () => {
+  const first = [{ role: "mode", box: [500, 500, 520, 520] }, { role: "up", box: [300, 450, 340, 500] }];
+  const m = L.mergeButtons(first, [{ role: "mode", printed: "MODE", box: [0, 0, 100, 100] }, { role: "temp_up", printed: "TEMP", box: [400, 400, 800, 500] },
+    { role: "temp_down", printed: "TEMP", box: [400, 400, 800, 500] }], [200, 200, 700, 700]);
+  assert.deepEqual(L.findButton({ buttons: m }, "mode").box, [200, 200, 250, 250]);
+  assert.deepEqual(L.findButton({ buttons: m }, "temp_up").box, [400, 400, 500, 450]);
+  assert.deepEqual(L.findButton({ buttons: m }, "temp_down").box, [500, 400, 600, 450]);
+  const f = L.mergeButtons([], [{ role: "mode", printed: "fan", box: [0, 0, 100, 100] }, { role: "power", printed: "", box: [0, 0, 100, 100] }], [0, 0, 1000, 1000]);
+  assert.equal(L.findButton({ buttons: f }, "mode"), null);
 });
