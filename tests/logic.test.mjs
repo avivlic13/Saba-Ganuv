@@ -109,7 +109,11 @@ test("each device gets only its own knowledge, and only facts of its brand", () 
 });
 test("television buttons: Hebrew sentences for every action", () => {
   for (const a of Object.keys(L.TV_ACTION)) { const s = L.tvSentence(a, "באמצע השלט") + L.TV_ACTION[a].ask; assert.doesNotMatch(s, /[A-Za-z]|undefined/); assert.ok(L.BUTTON[a]); }
-  for (const x of tv.instead) assert.doesNotMatch(x.say, /[A-Za-z]/);
+  for (const f of Object.values(tv.instead)) for (const x of Object.values(f)) assert.doesNotMatch(x.say, /[A-Za-z]/);
+  for (const f of Object.keys(tv.instead)) assert.ok(tv.families[f]);
+  assert.deepEqual(L.wholeBar({ buttons: [{ role: "volume_up", box: [10, 10, 20, 90] }, { role: "volume_down", box: [20, 10, 30, 90] }] }, "volume").box, [10, 10, 30, 90]);
+  assert.equal(L.wholeBar({ buttons: [] }, "volume"), null);
+  assert.deepEqual(L.wholeBar({ buttons: [{ role: "volume_up", box: [10, 10, 20, 50] }, { role: "volume_down", box: [10, 60, 20, 90] }] }, "volume").box, [10, 10, 20, 50]);
 });
 test("a volume rocker returned twice whole is split into halves", () => {
   const two = [{ role: "volume_up", printed: "VOL", box: [100, 100, 500, 300] }, { role: "volume_down", printed: "VOL", box: [100, 100, 500, 300] }];

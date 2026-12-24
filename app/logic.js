@@ -104,6 +104,16 @@ export function findButton(reading, role) {
   return null;
 }
 
+// A bar that is pushed up or down: the mark goes round both halves.
+export function wholeBar(reading, name) {
+  const a = findButton(reading, name + "_up"), b = findButton(reading, name + "_down");
+  if (!a || !b) return a || b;
+  // The two bars are side by side. If the halves are not in one line, one of them is on the other bar: volume is the left one.
+  const mid = (x) => (x.box[1] + x.box[3]) / 2;
+  if (Math.min(a.box[3], b.box[3]) - Math.max(a.box[1], b.box[1]) < (a.box[3] - a.box[1]) / 2) return (name === "volume") === (mid(a) < mid(b)) ? a : b;
+  return { role: name, box: [0, 1, 2, 3].map((i) => (i < 2 ? Math.min : Math.max)(a.box[i], b.box[i])) };
+}
+
 // Puts the second, enlarged look at the buttons together with the first one.
 // `area` is the part of the photo that was enlarged, 0-1000: [ymin, xmin, ymax, xmax].
 export function mergeButtons(first, located, area, asked = ["mode", "power", "temp_up", "temp_down", "up", "down"]) {

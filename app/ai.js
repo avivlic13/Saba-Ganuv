@@ -34,6 +34,8 @@ export const READ_PROMPT = `You read photos of home devices. Report ONLY what is
 AIR CONDITIONER DISPLAYS
 ${SETS.ac.display}
 "temperature" is the large set temperature, not the clock and not a timer.
+"family": only for a television or box remote, its type, else "none". Choose by the look, also when the name on it is different. "other" if none fits.
+${Object.entries(SETS.tv.families).map(([id, f]) => `${id}: ${f.look}.`).join("\n")}
 "brand": the maker's name if it is printed or shown, else "".
 "visible_problem": only if the photo itself shows one, else "none".
 Return JSON. Boxes are [ymin, xmin, ymax, xmax], 0-1000. Give the box of the physical button itself, not its label. With "none", the boxes and buttons are [].
@@ -42,6 +44,7 @@ If the photo shows more than one remote control, "device" is "several".`;
 export const READ_SCHEMA = obj({
   device: str("ac_remote", "ac_wall_panel", "ac_unit", "tv_screen", "tv_remote", "computer", "mobile_phone", "several", "other", "none"),
   brand: str(),
+  family: str(...Object.keys(SETS.tv.families), "other", "none"),
   sharp: { type: "BOOLEAN" },
   device_box: { ...box, minItems: 0 },
   display_box: { ...box, minItems: 0 },
@@ -65,7 +68,7 @@ Return JSON.`;
 const CONFIRM_SCHEMA = obj({ symbols: str(), mode_evidence: str(), mode_text: str(), mode: READ_SCHEMA.properties.mode, temperature: READ_SCHEMA.properties.temperature });
 
 // The buttons again, enlarged, for an exact place to mark.
-const locatePrompt = (set, roles) => `${SETS[set].locate}
+const locatePrompt = (set, roles, family) => `${SETS[set].locate}${SETS[set].families?.[family] ? "\nThis type of remote: " + SETS[set].families[family].buttons : ""}
 Find only these buttons: ${roles.join(", ")}. Leave out a button that is not visible. Boxes are [ymin, xmin, ymax, xmax], 0-1000. Return JSON.`;
 const locateSchema = (roles) => ({ type: "ARRAY", items: obj({ role: str(...roles), printed: str(), box }) });
 
@@ -85,7 +88,7 @@ Listen to the recording and work out what they want. If they correct themselves,
 For "ac": fill only what they asked for. "power" on/off. "mode": קור, קירור, מיזוג, פתית = cool. חום, חימום = heat. "temp": the degrees they named. "feel": "colder" when they say things like "קר יותר", "חם לי", "תוריד מעלות" and name no number and no mode. "warmer" for "חם יותר", "קר לי", "תעלה מעלות".
 "אני רוצה קר" or "תשים על קור" means mode cool. A number together with a mode means both. "תדליק מזגן" is power on.
 "המזגן לא מקרר" is a problem (ac_not_cooling), not a request to change the mode.
-"tv_action": louder = volume_up. quieter = volume_down. silence, or sound back after silence = mute. next channel = channel_up. previous channel = channel_down. switch the television on or off = power. change the source, move to the box = input.
+"tv_action": louder = volume_up. quieter = volume_down. silence, or sound back after silence = mute. next channel = channel_up. previous channel = channel_down. switch the television on or off = power. change the source, move to the box = input. "תעביר לממיר", "תחליף מקור", "תעביר ל-HDMI" are always "tv_button" with input.
 "תגביר" and "תנמיך" are about the sound. A named channel, a named programme, an app or subtitles is "screen", not "tv_button". "אין קול" and "לא שומעים" is a problem (tv_no_sound).
 "device": tv, computer, phone or other.
 "goal_he": the goal in simple Hebrew, a few words, Hebrew letters only.`;
@@ -249,7 +252,7 @@ const img = (b64) => ({ inline_data: { mime_type: "image/jpeg", data: b64 } });
 export const readPhoto = (photo) => ask(ORDER.read, [img(photo), { text: READ_PROMPT }], READ_SCHEMA);
 export const confirmDisplay = (crop, order = ORDER.confirm) => ask(order, [img(crop), { text: CONFIRM_PROMPT }], CONFIRM_SCHEMA, true);
 
-export const locateButtons = (crop, set, roles) => ask(ORDER.confirm, [img(crop), { text: locatePrompt(set, roles) }], locateSchema(roles));
+export const locateButtons = (crop, set, roles, family) => ask(ORDER.confirm, [img(crop), { text: locatePrompt(set, roles, family) }], locateSchema(roles));
 
 export function understand({ wav, text, question }) {
   const parts = [{ text: UNDERSTAND_PROMPT + (question ? `\nEzra had just said to them: "${question}"` : "") }];

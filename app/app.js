@@ -493,27 +493,22 @@ function acStep(photo, r, note, alive) {
 function finish(text) { status(""); $("target").hidden = true; $("pad").hidden = true; say(text); S = { ...fresh(), remote: S.remote }; buttons(); }
 
 // ---------- television: one button on the remote ----------
-const PARTNER = { up: "down", down: "up" };
+const brandOf = (r) => SETS.tv.families[r?.family]?.brand || r?.brand;
 async function tvButton(photo, r, alive) {
   if (r.device === "several") return aim(SAY.several, alive);
   if (r.device === "tv_screen" && S.misses > 1) { S.job = "screen"; return screenTurn(photo, r, alive); }     // no such button on the remote: use the menu
   if (!L.hasController(r, ["tv_remote"])) return aim(`${S.misses++ ? SAY.notSeen + " " : ""}${SAY.aimTvRemote}`, alive);
   freeze(photo); status("מחפש את הכפתור. אפשר להוריד את הטלפון.");
-  const [name, way] = S.action.split("_"), roles = way ? [S.action, `${name}_${PARTNER[way]}`] : [S.action], brand = (r.brand || "").toLowerCase();
-  const other = SETS.tv.instead.find((x) => x.action === S.action && x.brands.some((b) => brand.includes(b)));
-  if (other) roles.push(other.role, other.with);
-  if (!r.exact?.[S.action]) {                                       // look again, enlarged, and remember it for next time
-    const { crop, area } = cropButtons(photo, r.buttons.map((b) => b.box).filter(L.goodBox));
-    r = { ...r, exact: { ...r.exact, [S.action]: true }, buttons: await AI.locateButtons(crop, "tv", roles).then((b) => L.mergeButtons(r.buttons, b, area, roles)).catch(() => r.buttons) };
+  if (!r.exact) {                                                   // look again, enlarged, and remember all the buttons for next time
+    const { crop, area } = cropButtons(photo, r.buttons.map((b) => b.box).filter(L.goodBox)), roles = Object.keys(L.TV_ACTION);
+    r = { ...r, exact: true, buttons: await AI.locateButtons(crop, "tv", roles, r.family).then((b) => L.mergeButtons(r.buttons, b, area, roles)).catch(() => r.buttons) };
     if (!alive()) return;
     S.remote = { ...r, photo };
   }
   status("");
-  let b = L.findButton(r, S.action), text = "";
-  if (!b && other) {
-    const x = L.findButton(r, other.role), y = L.findButton(r, other.with);
-    if (x && y) { b = { box: [0, 1, 2, 3].map((i) => (i < 2 ? Math.min : Math.max)(x.box[i], y.box[i])) }; text = other.say; }
-  }
+  const other = SETS.tv.instead[r.family]?.[S.action];
+  const b = other ? L.wholeBar(r, other.bar) : L.findButton(r, S.action), text = other?.say || "";
+  if (!b && !SETS.tv.families[r.family]?.none?.includes(S.action) && S.misses++ < 1) { S.remote = null; return aim(SAY.noButton, alive); }   // it should be there: a better photo
   if (!b) { S.remote = null; S.misses = 2; return aim(SAY.noTvButton, alive); }
   const boxes = r.buttons.map((x) => x.box), act = L.TV_ACTION[S.action];
   freeze(photo, b.box, boxes);
@@ -532,7 +527,7 @@ async function screenTurn(photo, r, alive) {
     return aim(`${S.misses++ && r.device !== "tv_remote" ? SAY.notSeenTv + " " : ""}${isTv ? SAY.aimTv : "כוונו את הטלפון אל המכשיר."}`, alive);
   freeze(photo); status("חושב…");
   if (r.visible_problem === "tv_no_signal" && !S.problem) return startProblem("tv_no_signal", photo, null, alive);
-  const p = await AI.plan(jpeg(photo), S.goalHe, S.trail, setFor(S.device || r.device) || "tv", S.remote?.brand || r.brand);
+  const p = await AI.plan(jpeg(photo), S.goalHe, S.trail, setFor(S.device || r.device) || "tv", brandOf(S.remote) || r.brand);
   if (!alive()) return;
   status(""); S.misses = 0;
   if (p.scam_risk) { freeze(photo); return finish(SAY.scam); }
