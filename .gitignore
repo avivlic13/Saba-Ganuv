@@ -1,0 +1,9 @@
+# Keys and local files. This repository is public.
+.env
+*.env
+tunnel_key*
+# The old computer version, if it is still on this disk
+/Ezra+/
+/ezra-phone/
+node_modules/
+__pycache__/

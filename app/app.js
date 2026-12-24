@@ -1,5 +1,6 @@
 import * as L from "./logic.js";
 import * as AI from "./ai.js";
+import { SETS, setFor } from "./knowledge/index.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -12,15 +13,20 @@ const SAY = {
   hello: "שלום, אני עזרא. כוונו את הטלפון אל השלט או אל הטלוויזיה, לחצו על הכפתור הגדול, ואמרו מה תרצו.",
   notHeard: "לא שמעתי. לחצו שוב על הכפתור הגדול, ודברו אחרי הצפצוף.",
   notUnderstood: "לא הבנתי. אפשר לומר שוב, במשפט קצר?",
-  aimRemote: "עכשיו כוונו את הטלפון אל השלט, מקרוב, כך שרואים את המסך שלו ואת כל הכפתורים.",
-  aimTv: "עכשיו כוונו את הטלפון אל מסך הטלוויזיה.",
+  ready: "אין לחץ. כשתהיו מוכנים, אמרו: מוכן.",
+  aimRemote: "כוונו את הטלפון אל השלט של המזגן, מקרוב, כך שרואים את המסך שלו ואת כל הכפתורים.",
+  aimTvRemote: "כוונו את הטלפון אל השלט של הטלוויזיה, כך שרואים את כל הכפתורים.",
+  aimTv: "כוונו את הטלפון אל מסך הטלוויזיה.",
+  notSeen: "עדיין לא ראיתי את השלט.",
+  notSeenTv: "עדיין לא ראיתי את הטלוויזיה.",
   aimAgain: "יופי. עכשיו כוונו שוב את הטלפון אל השלט.",
   aimTvAgain: "יופי. עכשיו כוונו שוב את הטלפון אל הטלוויזיה.",
-  blurry: "אני לא מצליח לקרוא את המסך של השלט. קרבו אליו את הטלפון, והחזיקו אותו יציב.",
-  giveUp: "עדיין קשה לי לקרוא את השלט. נסו להדליק אור בחדר, או להזיז את השלט כך שלא יהיה עליו ברק, ואז לחצו על הכפתור לצילום.",
-  noButton: "אני לא רואה את הכפתור הנכון. התרחקו קצת, כך שרואים את כל השלט.",
-  several: "אני רואה כמה שלטים. כוונו את הטלפון רק אל השלט שלכם.",
-  cover: "אני לא רואה את הכפתור הנכון. ייתכן שהוא מתחת למכסה. פתחו בעדינות את המכסה של השלט, וכוונו אליו שוב.",
+  blurry: "ראיתי את השלט, אבל המסך שלו לא היה ברור. קרבו אליו את הטלפון, והחזיקו אותו יציב.",
+  giveUp: "עדיין קשה לי לקרוא את השלט. נסו להדליק אור בחדר, או להזיז את השלט כך שלא יהיה עליו ברק.",
+  noButton: "לא ראיתי את הכפתור הנכון. התרחקו קצת, כך שרואים את כל השלט.",
+  noTvButton: "בשלט הזה לא מצאתי כפתור כזה. אם יש עוד שלט בבית, כוונו אליו. אם לא, כוונו אל מסך הטלוויזיה, ונעשה את זה יחד.",
+  several: "ראיתי כמה שלטים. כוונו את הטלפון רק אל שלט אחד.",
+  cover: "לא ראיתי את הכפתור הנכון. ייתכן שהוא מתחת למכסה. פתחו בעדינות את המכסה של השלט, וכוונו אליו שוב.",
   same: "התצוגה לא השתנתה. ננסה שוב.",
   sameTv: "נראה שהמסך לא זז. ננסה שוב.",
   scam: "עצרו רגע. המסך מבקש פרטים אישיים או כסף. אל תכתבו כלום, ודברו קודם עם מישהו שאתם סומכים עליו.",
@@ -30,11 +36,13 @@ const SAY = {
   isOn: "לפי השלט, המזגן כבר דולק. האם המזגן עובד?",
   done: "הגענו! סיימנו.",
   offline: "אין חיבור לאינטרנט, או שהרשת הזאת חוסמת אותנו. נסו לעבור לאינטרנט של הטלפון.",
-  busy: "יש עומס כרגע. חכו רגע ונסו שוב.",
-  quota: "נגמרו הבקשות החינמיות להיום. אפשר להוסיף מפתח נוסף בהגדרות.",
+  busy: "השירות עמוס כרגע, וזו לא טעות שלכם. חכו דקה, ולחצו שוב על הכפתור.",
+  slowly: "זה לוקח קצת יותר זמן מהרגיל. אני ממשיך לנסות.",
+  sayAgain: "לא הצלחתי לשמוע היטב. אפשר לומר שוב?",
+  quota: "הגענו למכסה החינמית של היום, וזו לא טעות שלכם. אפשר להמשיך מחר בבוקר.",
   badkey: "המפתח בהגדרות לא עובד. בקשו מבן משפחה לבדוק אותו.",
   nokey: "חסר מפתח בהגדרות. בקשו מבן משפחה להוסיף אותו.",
-  camera: "אין גישה למצלמה או למיקרופון. פתחו את הדף בדפדפן כרום ואשרו את שניהם.",
+  camera: "אין גישה למצלמה או למיקרופון. לחצו שוב על התחילו, ואשרו את שניהם.",
 };
 SAY.slow = SAY.busy;
 
@@ -47,8 +55,8 @@ function findVoice() {
   return heVoice;
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = findVoice;
-let lastSaid = "", speakTurn = 0;
-function hush() { speakTurn++; if (window.speechSynthesis) speechSynthesis.cancel(); }
+let lastSaid = "", speakTurn = 0, quietFrom = 0;     // quietFrom: when Ezra stops talking, as far as we know
+function hush() { speakTurn++; quietFrom = 0; if (window.speechSynthesis) speechSynthesis.cancel(); }
 function speak(text) {
   hush();
   if (!window.speechSynthesis || !text) return;
@@ -56,8 +64,11 @@ function speak(text) {
   findVoice();
   // Sentence by sentence: Chrome cuts off long ones, and the pauses help the listener.
   const pieces = text.match(/[^.!?]+[.!?]*/g) || [text];
+  // The end event does not always come, so there is also a limit by length.
+  quietFrom = Date.now() + 2000 + text.length * 120;
   const next = (i) => {
-    if (turn !== speakTurn || i >= pieces.length) return;
+    if (turn !== speakTurn) return;
+    if (i >= pieces.length) { quietFrom = Date.now() + 300; return; }
     const u = new SpeechSynthesisUtterance(pieces[i].trim());
     u.lang = "he-IL"; u.rate = 0.88; if (heVoice) u.voice = heVoice;
     u.onend = () => setTimeout(() => next(i + 1), 180);
@@ -69,12 +80,13 @@ function say(text) { lastSaid = text; $("say").textContent = text; $("again").hi
 function status(text) { $("status").textContent = text; $("status").classList.toggle("on", !!text); }
 
 // ---------- camera ----------
+const SOUND = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 let stream = null, audioCtx = null, micNode = null;
 const video = $("video");
 async function openCamera() {
   stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    audio: SOUND });
   video.srcObject = stream;
   await video.play();
   stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
@@ -129,38 +141,89 @@ async function bestPhoto({ maxMs, minMs = 0, until = null, alive }) {
 let stopRecording = null, micOpening = false;
 async function record() {
   micOpening = true;
-  try { await openMic(); } finally { micOpening = false; }
+  try { await openMic(); beep(); await wait(220); } finally { micOpening = false; }
   return listen();
 }
 async function openMic() {
   audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
   await audioCtx.resume();
-  if (!micNode) {
-    await audioCtx.audioWorklet.addModule("mic-worklet.js");
-    micNode = new AudioWorkletNode(audioCtx, "mic");
-    audioCtx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(micNode);
+  if (micNode) return;
+  await audioCtx.audioWorklet.addModule("mic-worklet.js");
+  if (micNode || !stream) return;
+  if (!stream.getAudioTracks().some((t) => t.readyState === "live")) {       // it was lent to the phone's own dictation
+    stream.getAudioTracks().forEach((t) => stream.removeTrack(t));
+    stream.addTrack((await navigator.mediaDevices.getUserMedia({ audio: SOUND })).getAudioTracks()[0]);
   }
-  beep();
-  await wait(220);
+  micNode = new AudioWorkletNode(audioCtx, "mic");
+  audioCtx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(micNode);
 }
-function listen() {
+// patient = wait for speech without any time limit, for a short answer such as "ready".
+function listen(patient = false) {
   return new Promise((resolve) => {
-    const chunks = []; let heard = 0, quiet = 0, noise = 0.004; const t0 = Date.now(), rate = audioCtx.sampleRate;
+    let chunks = [], heard = 0, quiet = 0, noise = 0.004, t0 = Date.now(); const rate = audioCtx.sampleRate;
     const end = () => {
-      micNode.port.onmessage = null; stopRecording = null;
+      micNode.port.onmessage = null; if (!patient) stopRecording = null;
       resolve(heard > 0.25 ? toWav(chunks, rate) : null);
     };
-    stopRecording = end;
+    if (!patient) stopRecording = end;
     micNode.port.onmessage = ({ data }) => {
+      if (patient && Date.now() < quietFrom) { chunks = []; heard = 0; return; }        // Ezra itself is talking
       chunks.push(data);
       let e = 0; for (const v of data) e += v * v;
-      const rms = Math.sqrt(e / data.length), sec = data.length / rate, t = (Date.now() - t0) / 1000;
+      const rms = Math.sqrt(e / data.length), sec = data.length / rate;
       if (rms > Math.max(0.008, noise * 2.5)) { heard += sec; quiet = 0; } else { quiet += sec; noise = noise * 0.95 + rms * 0.05; }
+      if (patient) {
+        if (heard <= 0.25) { if (quiet > 0.8) { heard = 0; chunks = chunks.slice(-Math.ceil(0.4 / sec)); } t0 = Date.now(); }
+        else if (quiet > 0.8 || Date.now() - t0 > 6000) end();
+        return;
+      }
+      const t = (Date.now() - t0) / 1000;
       $("level").style.transform = `scale(${1 + Math.min(1, rms * 9)})`;
-      // Older people pause in the middle of a sentence, so wait 1.7 s before ending.
-      if ((heard > 0.25 && quiet > 1.7) || (heard <= 0.25 && t > 7) || t > 15) end();
+      // Older people pause in the middle of a sentence, so wait 1.7 s before ending. Nobody is hurried to start.
+      if ((heard > 0.25 && quiet > 1.7) || (heard <= 0.25 && t > 20) || t > 40) end();
     };
   });
+}
+// Waits until the person says that they are ready. Other talk in the room is ignored.
+// Only a few recordings are sent, so a television in the background cannot use up the free quota.
+async function hearReady(alive) {
+  await openMic();
+  for (let i = 0; i < 6 && alive(); i++) {
+    const wav = await listen(true);
+    if (!alive()) break;
+    const was = $("status").textContent; status("שומע…");
+    const r = wav && await AI.heardReady(wav).catch(() => null);
+    if (!alive()) break;
+    status(was);
+    if (r?.answer === "ready") return true;
+    if (r?.answer === "not_yet") say("אין בעיה, אני מחכה. כשתהיו מוכנים, אמרו: מוכן.");
+  }
+  return new Promise(() => {});                                     // the button is still there
+}
+// The phone's own dictation: a second way to hear, when the AI that listens to recordings is overloaded.
+function dictate() {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) return Promise.resolve("");
+  micNode?.disconnect(); micNode = null; stream?.getAudioTracks().forEach((t) => t.stop());
+  return new Promise((resolve) => {
+    const r = new Rec(); let text = "";
+    r.lang = "he-IL"; r.onresult = (e) => { text = e.results[0][0].transcript; };
+    r.onerror = r.onend = () => { stopRecording = null; resolve(text); };
+    stopRecording = () => r.stop();
+    try { r.start(); } catch (_) { stopRecording = null; resolve(""); }
+  });
+}
+async function understand(wav, question, alive) {
+  try { return await AI.understand({ wav, question }); } catch (e) {
+    if (!["busy", "quota"].includes(e.kind) || !(window.SpeechRecognition || window.webkitSpeechRecognition) || !alive()) throw e;
+    status(""); say(SAY.sayAgain); while (alive() && Date.now() < quietFrom) await wait(150);
+    if (!alive()) throw e;
+    status("מקשיב… דברו עכשיו"); document.body.classList.add("rec");
+    const text = await dictate().finally(() => document.body.classList.remove("rec"));
+    if (!text) throw e;
+    status("חושב…");
+    return AI.understand({ text, question });
+  }
 }
 function beep() {
   const o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -223,11 +286,13 @@ function draw() {
 }
 new ResizeObserver(draw).observe($("view"));
 
-function showTarget(until) {
-  const el = $("target"), u = until || {};
+function showTarget(until, word = "", both = false) {
+  const el = $("target"), u = until || {}, sign = $("targetSign");
   el.hidden = !(u.mode || u.temp);
-  if (u.mode) $("targetSign").innerHTML = `<svg viewBox="0 0 24 24"><use href="#i-${u.mode}"/></svg>`;
-  else if (u.temp) $("targetSign").textContent = u.temp;
+  sign.textContent = u.mode ? "" : u.temp || "";
+  if (u.mode && (!word || both)) sign.innerHTML = `<svg viewBox="0 0 24 24"><use href="#i-${u.mode}"/></svg>`;
+  // The word exactly as the display writes it, also in English: here it is a picture to compare with, not an instruction.
+  if (u.mode && (word || both)) { const w = document.createElement("bdi"); w.className = "word"; w.textContent = word || L.MODE[u.mode].word; sign.append(w); }
 }
 function showPad(role) {
   $("pad").hidden = false;
@@ -266,12 +331,12 @@ function talk() {
     live(); buttons(); $("say").textContent = ""; $("heard").textContent = ""; $("again").hidden = true;
     status("מקשיב… דברו עכשיו"); document.body.classList.add("rec");
     const rec = record().finally(() => document.body.classList.remove("rec"));
-    const [wav, photo] = await Promise.all([rec, bestPhoto({ maxMs: 20000, until: rec, alive })]);
+    const [wav, photo] = await Promise.all([rec, bestPhoto({ maxMs: 45000, until: rec, alive })]);
     if (!alive()) return;
     if (!wav) { status(""); say(SAY.notHeard); return; }
-    freeze(photo); status("חושב…");
-    const b64 = jpeg(photo), reading = AI.readPhoto(b64); reading.catch(() => {});
-    const u = await AI.understand({ wav, question });
+    status("חושב…");                                                 // the camera stays live: nobody was asked to aim yet
+    const reading = AI.readPhoto(jpeg(photo)).then(L.withWord); reading.catch(() => {});
+    const u = await understand(wav, question, alive);
     if (!alive()) return;
     $("heard").textContent = u.heard ? `שמעתי: ${L.noVowels(u.heard)}` : "";
     await route(u, photo, reading, alive);
@@ -286,7 +351,7 @@ async function route(u, photo, reading, alive) {
     if (L.PROBLEMS[u.problem]) return startProblem(u.problem, photo, reading, alive);
     const r = await reading; if (!alive()) return;
     if (L.PROBLEMS[r.visible_problem]) return startProblem(r.visible_problem, photo, reading, alive);
-    S = { ...fresh(), job: "screen", goalHe: u.goal_he || u.heard };
+    S = { ...fresh(), job: "screen", device: u.device || null, goalHe: u.goal_he || u.heard };
     return onPhoto(photo, reading, alive);
   }
   if (u.kind === "ac") {
@@ -295,26 +360,40 @@ async function route(u, photo, reading, alive) {
     S = { ...fresh(), job: "ac", goal };
     return onPhoto(photo, reading, alive);
   }
-  if (u.kind === "screen") { S = { ...fresh(), remote: S.remote, job: "screen", goalHe: u.goal_he || u.heard }; return onPhoto(photo, reading, alive); }
+  if (u.kind === "tv_button" && L.TV_ACTION[u.tv_action]) {
+    S = { ...fresh(), remote: S.remote, job: "tv_button", action: u.tv_action, goalHe: u.goal_he || u.heard };
+    if (S.remote) return tvButton(S.remote.photo, S.remote, alive);     // this remote was already seen
+    return onPhoto(photo, reading, alive);
+  }
+  if (u.kind === "screen" || u.kind === "tv_button") { S = { ...fresh(), remote: S.remote, job: "screen", device: u.device || null, goalHe: u.goal_he || u.heard }; return onPhoto(photo, reading, alive); }
   status(""); say(SAY.notUnderstood);
 }
 
-// Live camera again, and take the picture by itself once the phone is still.
+// Live camera, and no hurry: the picture is taken when the person says "ready" or taps, however long it takes.
 async function aim(text, alive) {
-  live(); status(""); say(text); buttons({ shoot: true });
+  live(); status("מחכה לכם. אמרו ״מוכן״"); say(`${text} ${SAY.ready}`.trim()); buttons({ shoot: true });
   const tapped = new Promise((r) => { $("shoot").onclick = r; });
-  const photo = await Promise.race([bestPhoto({ maxMs: 9000, minMs: 3000, alive }), tapped.then(() => wait(150)).then(() => grab())]);
+  await Promise.race([tapped, hearReady(alive).catch(() => new Promise(() => {}))]);
+  if (!alive()) return;
+  if (micNode) micNode.port.onmessage = null;
+  hush(); buttons(); status("מצלם. החזיקו רגע…");
+  const photo = await bestPhoto({ maxMs: 2500, minMs: 500, alive });
   if (!alive() || !photo) return;
-  hush(); buttons(); freeze(photo); status("חושב…");
-  await onPhoto(photo, AI.readPhoto(jpeg(photo)), alive);
+  status("בודק מה רואים…");
+  await onPhoto(photo, AI.readPhoto(jpeg(photo)).then(L.withWord), alive);
 }
 const again = (text) => { const alive = begin(); return guard(alive, () => aim(text, alive)); };
+// After "press this button": the person taps, or says that they pressed.
+function awaitPress(alive) {
+  buttons({ pressed: true });
+  hearReady(alive).then(() => { if (alive()) $("pressed").click(); }, () => {});
+}
 
 async function onPhoto(photo, reading, alive) {
   const r = await reading;
   if (!alive()) return;
-  if (r.device === "tv_remote" && (r.buttons || []).length) S.remote = { photo, buttons: r.buttons };
-  return S.job === "ac" ? acTurn(photo, r, alive) : screenTurn(photo, r, alive);
+  if (r.device === "tv_remote" && L.hasController(r, ["tv_remote"])) S.remote = { ...r, photo };
+  return S.job === "ac" ? acTurn(photo, r, alive) : S.job === "tv_button" ? tvButton(photo, r, alive) : screenTurn(photo, r, alive);
 }
 
 // ---------- air conditioner ----------
@@ -343,34 +422,34 @@ function cropButtons(photo, bs) {
 }
 
 async function acTurn(photo, r, alive) {
-  if (r.device === "several") return S.misses++ < 2 ? aim(SAY.several, alive) : stuck(SAY.several);
-  if (!["ac_remote", "ac_wall_panel"].includes(r.device)) {
-    return S.misses++ < 2 ? aim(SAY.aimRemote, alive) : stuck(SAY.aimRemote);
-  }
+  if (r.device === "several") return aim(SAY.several, alive);
+  // No controller in the photo: it is dropped, never shown.
+  if (!L.hasController(r)) return aim(`${S.misses++ && !S.step ? SAY.notSeen + " " : ""}${SAY.aimRemote}`, alive);
+  freeze(photo); status("קורא את השלט. אפשר להוריד את הטלפון.");
   // The display is read a second time, enlarged. If the two readings differ, a stronger model decides.
-  let sure = { mode: "unclear", temperature: null };
+  let sure = { mode: "unclear", temperature: null }, seenWord = "";
   // At the same time, an enlarged look at the buttons, so the mark sits exactly on the right one.
   const bs = r.buttons.map((b) => b.box).filter(L.goodBox);
   let located = null;
   if (bs.length && !L.nextAc(S.goal, r).done) {
     const { crop, area } = cropButtons(photo, bs);
-    located = AI.locateButtons(crop).then((b) => L.mergeButtons(r.buttons, b, area)).catch(() => r.buttons);
+    located = AI.locateButtons(crop, "ac", ["mode", "power", "temp_up", "temp_down"]).then((b) => L.mergeButtons(r.buttons, b, area)).catch(() => r.buttons);
   }
-  if (L.goodBox(r.display_box) && r.sharp !== false) {
+  if (L.goodBox(r.display_box)) {
     const crop = jpeg(cropDisplay(photo, r.display_box), 0.9), seen = [r];
-    const more = async (order) => { seen.push(await AI.confirmDisplay(crop, order).catch((e) => { if (seen.length < 2) throw e; return { mode: "unclear", temperature: null }; })); sure = L.agree(seen); };
+    const more = async (order) => { seen.push(await AI.confirmDisplay(crop, order).then(L.withWord).catch((e) => { if (seen.length < 2) throw e; return { mode: "unclear", temperature: null }; })); sure = L.agree(seen); seenWord = seen.map((x) => x.mode_text).find(L.wordMode) || ""; };
     await more(); if (!alive()) return;
     if (seen[0].mode !== seen[1].mode || (seen[0].temperature ?? null) !== (seen[1].temperature ?? null)) { await more(AI.ORDER.third); if (!alive()) return; }
   }
-  if (r.sharp === false || !L.acReadable(sure, S.goal)) return S.misses++ < 2 ? aim(SAY.blurry, alive) : stuck(SAY.giveUp);
-  r = { ...r, mode: sure.mode, temperature: sure.temperature, buttons: located ? await located : r.buttons };
+  if (!L.acReadable(sure, S.goal)) return aim(S.misses++ < 2 ? SAY.blurry : SAY.giveUp, alive);
+  r = { ...r, mode_text: r.mode_text || seenWord, mode: sure.mode, temperature: sure.temperature, buttons: located ? await located : r.buttons };
   if (!alive()) return;
 
   let note = "";
   // The mode cannot be read from the photo, so the user is asked to look.
   if (S.step?.until?.mode && !L.known(r)) {
-    const m = S.step.until.mode; status(""); freeze(photo, r.display_box, r.buttons.map((b) => b.box)); showTarget(null);
-    say(`האם רואים על השלט סימן של ${L.MODE[m].sign}?`);
+    const m = S.step.until.mode; status(""); freeze(photo, r.display_box, r.buttons.map((b) => b.box)); showTarget({ mode: m }, "", true);
+    say(`האם רואים על השלט סימן של ${L.MODE[m].sign}, או את המילה שמופיעה כאן בטלפון?`);
     const go = (yes) => { const a = begin(); S.step = null; guard(a, () => acStep(photo, yes ? { ...r, mode: m } : r, "", a)); };
     return buttons({ choices: [{ label: "כן", go: () => go(true) }, { label: "לא", go: () => go(false) }] });
   }
@@ -391,7 +470,7 @@ async function acTurn(photo, r, alive) {
 
 function acStep(photo, r, note, alive) {
   const step = L.nextAc(S.goal, r);
-  if (step.unreadable) return S.misses++ < 2 ? aim(SAY.blurry, alive) : stuck(SAY.giveUp);
+  if (step.unreadable) return aim(S.misses++ < 2 ? SAY.blurry : SAY.giveUp, alive);
   if (step.done) {
     freeze(photo, r.display_box, r.buttons.map((b) => b.box));
     if (S.problem) { S.job = null; return askProblem(`${L.describeAc(r)}, וזה בסדר. `); }
@@ -403,22 +482,57 @@ function acStep(photo, r, note, alive) {
     return finish(L.acDoneSentence(S.goal, r));
   }
   const b = L.findButton(r, step.role), boxes = r.buttons.map((x) => x.box);
-  if (!b) return S.misses++ < 1 ? aim(SAY.noButton, alive) : S.misses < 4 ? aim(SAY.cover, alive) : stuck(SAY.cover);
+  if (!b) return aim(S.misses++ < 1 ? SAY.noButton : SAY.cover, alive);
+  if (step.until?.mode) { step.word = L.targetWord(step.until.mode, r); step.either = L.eitherSign(r); }
   S.step = step; S.before = r; S.misses = 0;
   freeze(photo, b.box, [...boxes, r.display_box]);
-  showTarget(step.until);
+  showTarget(step.until, step.word, step.either);
   say(note + L.pressSentence(step, L.whereOnRemote(b.box, [...boxes, r.display_box], r.device_box)));
-  buttons({ pressed: true });
+  awaitPress(alive);
 }
-function stuck(text) { status(""); S.misses = 0; live(); say(text); buttons({ shoot: true }); $("shoot").onclick = () => again(""); }
 function finish(text) { status(""); $("target").hidden = true; $("pad").hidden = true; say(text); S = { ...fresh(), remote: S.remote }; buttons(); }
 
-// ---------- television and other devices ----------
+// ---------- television: one button on the remote ----------
+const PARTNER = { up: "down", down: "up" };
+async function tvButton(photo, r, alive) {
+  if (r.device === "several") return aim(SAY.several, alive);
+  if (r.device === "tv_screen" && S.misses > 1) { S.job = "screen"; return screenTurn(photo, r, alive); }     // no such button on the remote: use the menu
+  if (!L.hasController(r, ["tv_remote"])) return aim(`${S.misses++ ? SAY.notSeen + " " : ""}${SAY.aimTvRemote}`, alive);
+  freeze(photo); status("מחפש את הכפתור. אפשר להוריד את הטלפון.");
+  const [name, way] = S.action.split("_"), roles = way ? [S.action, `${name}_${PARTNER[way]}`] : [S.action], brand = (r.brand || "").toLowerCase();
+  const other = SETS.tv.instead.find((x) => x.action === S.action && x.brands.some((b) => brand.includes(b)));
+  if (other) roles.push(other.role, other.with);
+  if (!r.exact?.[S.action]) {                                       // look again, enlarged, and remember it for next time
+    const { crop, area } = cropButtons(photo, r.buttons.map((b) => b.box).filter(L.goodBox));
+    r = { ...r, exact: { ...r.exact, [S.action]: true }, buttons: await AI.locateButtons(crop, "tv", roles).then((b) => L.mergeButtons(r.buttons, b, area, roles)).catch(() => r.buttons) };
+    if (!alive()) return;
+    S.remote = { ...r, photo };
+  }
+  status("");
+  let b = L.findButton(r, S.action), text = "";
+  if (!b && other) {
+    const x = L.findButton(r, other.role), y = L.findButton(r, other.with);
+    if (x && y) { b = { box: [0, 1, 2, 3].map((i) => (i < 2 ? Math.min : Math.max)(x.box[i], y.box[i])) }; text = other.say; }
+  }
+  if (!b) { S.remote = null; S.misses = 2; return aim(SAY.noTvButton, alive); }
+  const boxes = r.buttons.map((x) => x.box), act = L.TV_ACTION[S.action];
+  freeze(photo, b.box, boxes);
+  say(`${text || L.tvSentence(S.action, L.whereOnRemote(b.box, boxes, r.device_box))} ${act.ask}`);
+  const goal = act.goal || S.goalHe, remote = S.remote;
+  buttons({ choices: [{ label: "כן", go: () => { begin(); finish(SAY.fixed); } }, { label: "לא", go: () => {
+    const a = begin();
+    guard(a, () => { if (act.problem) return startProblem(act.problem, null, null, a); S = { ...fresh(), remote, job: "screen", goalHe: goal }; return aim(SAY.aimTv, a); });
+  } }] });
+}
+
+// ---------- television and other devices: menus on the screen ----------
 async function screenTurn(photo, r, alive) {
-  if (r.device === "none" || r.sharp === false) return S.misses++ < 2 ? aim(SAY.aimTv, alive) : stuck(SAY.aimTv);
-  if (r.device === "tv_remote") return aim(SAY.aimTv, alive);
+  const isTv = S.device === "tv" || !S.device;
+  if (["none", "several"].includes(r.device) || (isTv && /remote|^ac_/.test(r.device)))
+    return aim(`${S.misses++ && r.device !== "tv_remote" ? SAY.notSeenTv + " " : ""}${isTv ? SAY.aimTv : "כוונו את הטלפון אל המכשיר."}`, alive);
+  freeze(photo); status("חושב…");
   if (r.visible_problem === "tv_no_signal" && !S.problem) return startProblem("tv_no_signal", photo, null, alive);
-  const p = await AI.plan(jpeg(photo), S.goalHe, S.trail);
+  const p = await AI.plan(jpeg(photo), S.goalHe, S.trail, setFor(S.device || r.device) || "tv", S.remote?.brand || r.brand);
   if (!alive()) return;
   status(""); S.misses = 0;
   if (p.scam_risk) { freeze(photo); return finish(SAY.scam); }
@@ -436,7 +550,7 @@ async function screenTurn(photo, r, alive) {
     else { freeze(photo, p.box, r.display_box?.length ? [r.display_box] : [], true); showPad(p.press); }
     say(`${stuckHere ? SAY.sameTv + " " : ""}לחצו פעם אחת בשלט על ${L.BUTTON[p.press]}.`);
   }
-  buttons({ pressed: true });
+  awaitPress(alive);
 }
 
 // ---------- something is broken ----------
@@ -447,7 +561,7 @@ async function startProblem(id, photo, reading, alive) {
     S.job = "ac"; S.goal = { power: null, mode: check === "ac_cool" ? "cool" : "heat", temp: check === "ac_cool" ? 23 : 26, feel: null };
     return onPhoto(photo, reading, alive);
   }
-  freeze(photo); askProblem("");
+  live(); askProblem("");
 }
 function askProblem(before) {
   status(""); $("target").hidden = true;
@@ -469,7 +583,8 @@ function takeKeyFromLink() {          // family setup link: .../app/#k=KEY. The 
   if (m) { store.set("ezra_keys", decodeURIComponent(m[1]).split(",").join("\n")); history.replaceState(null, "", location.pathname); }
 }
 function refreshWelcome() {
-  AI.setKeys(readKeys());
+  AI.setKeys({ google: readKeys(), openrouter: [store.get("ezra_key_backup")].filter(Boolean) });
+  $("backup").textContent = store.get("ezra_key_backup") ? "הגיבוי מחובר" : "חיבור גיבוי לשעת עומס";
   $("needKey").hidden = readKeys().length > 0;
   $("needVoice").hidden = !window.speechSynthesis || !speechSynthesis.getVoices().length || !!findVoice();
   $("needChrome").hidden = !!(window.speechSynthesis && navigator.mediaDevices?.getUserMedia);
@@ -509,5 +624,18 @@ $("link").onclick = async () => {
   try { await navigator.clipboard.writeText(url); $("test").textContent = "הקישור הועתק. שלחו אותו רק לבני משפחה: המפתח שלכם נמצא בתוכו."; } catch (_) { $("test").textContent = url; }
 };
 if (window.speechSynthesis) speechSynthesis.addEventListener("voiceschanged", refreshWelcome);
-takeKeyFromLink(); refreshWelcome();
+// Backup service: sign in on its page, come back with a code, and the key is made without anyone seeing it.
+$("backup").onclick = async () => {
+  const { verifier, url } = await AI.backupSignIn(location.origin + location.pathname);
+  store.set("ezra_backup_wait", verifier); location.href = url;
+};
+async function finishBackup() {
+  const code = new URLSearchParams(location.search).get("code"), verifier = store.get("ezra_backup_wait");
+  if (!code || !verifier) return;
+  store.set("ezra_backup_wait", ""); history.replaceState(null, "", location.pathname);
+  openSettings();
+  try { store.set("ezra_key_backup", await AI.backupKey(code, verifier)); refreshWelcome(); $("test").textContent = "הגיבוי מחובר."; } catch (_) { $("test").textContent = "חיבור הגיבוי לא הצליח. אפשר לנסות שוב."; }
+}
+AI.whenSlow(() => { if (S.job || $("status").textContent) status(SAY.slowly); });
+takeKeyFromLink(); refreshWelcome(); finishBackup();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

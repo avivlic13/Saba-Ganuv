@@ -25,7 +25,9 @@ p{margin:0}
 #target{position:absolute;bottom:10px;inset-inline-start:10px;background:var(--card);border-radius:16px;padding:6px 14px;display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700}
 #target.top{bottom:auto;top:10px;inset-inline-start:auto;inset-inline-end:10px}
 #targetSign{font-size:46px;line-height:1;font-variant-numeric:tabular-nums}
+#targetSign{display:flex;align-items:center;gap:12px}
 #targetSign svg{width:46px;height:46px;display:block}
+#targetSign .word{font-size:34px;direction:ltr}
 #pad{position:absolute;bottom:10px;inset-inline-start:10px;background:var(--ink);border-radius:24px;padding:10px;color:#93a5a3;direction:ltr;border:3px solid #fff}
 #padCross{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(3,58px)}
 #pad span{display:grid;place-items:center;border-radius:50%;font-weight:700;font-size:17px}

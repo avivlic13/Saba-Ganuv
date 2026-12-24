@@ -3,12 +3,32 @@
 // Which button to press, and how to say it in Hebrew, is decided here.
 
 export const MODE = {
-  cool: { name: "קירור", sign: "פתית שלג" },
-  heat: { name: "חימום", sign: "שמש" },
-  dry: { name: "ייבוש", sign: "טיפה" },
-  fan: { name: "אוורור", sign: "מאוורר" },
-  auto: { name: "מצב אוטומטי", sign: "האות איי" },
+  cool: { name: "קירור", sign: "פתית שלג", word: "Cool" },
+  heat: { name: "חימום", sign: "שמש", word: "Heat" },
+  dry: { name: "ייבוש", sign: "טיפה", word: "Dry" },
+  fan: { name: "אוורור", sign: "מאוורר", word: "Fan" },
+  auto: { name: "מצב אוטומטי", sign: "האות איי", word: "Auto" },
 };
+// Some controllers write the mode as a word and have no sun or snowflake.
+const MODE_WORDS = [
+  ["heat", /\b(heat(ing)?|hot|warm)\b|חימום|חום/i], ["cool", /\b(cool(ing)?|cold)\b|קירור|קור/i], ["dry", /\b(dry|dehumidify)\b|ייבוש|יבוש/i],
+  ["fan", /\b(fan|vent(ilation)?)\b|אוורור|מאוורר/i], ["auto", /\bauto\b|אוטו/i],
+];
+export const wordMode = (text) => MODE_WORDS.find(([, re]) => re.test(text || ""))?.[0] || null;
+// The written word is stronger than a guess about symbols. Only the word auto can also belong to the fan speed.
+export function withWord(r) {
+  const m = wordMode(r.mode_text);
+  return !m || r.mode === m || (m === "auto" && MODE[r.mode]) ? r : { ...r, mode: m };
+}
+// What the user will see on the display when the mode is right: a word in the same style, or a symbol.
+// Remotes with symbols also write the word AUTO, so after that word it can be either one.
+export const eitherSign = (r) => wordMode(r?.mode_text) === "auto" || !known(r);
+export function targetWord(mode, r) {
+  const t = r?.mode_text || "";
+  if (!wordMode(t)) return "";
+  if (/[\u05d0-\u05ea]/.test(t)) return MODE[mode].name;
+  return t === t.toUpperCase() ? MODE[mode].word.toUpperCase() : MODE[mode].word;
+}
 
 // Hebrew name of every button Ezra may ask for.
 export const BUTTON = {
@@ -26,11 +46,25 @@ export const BUTTON = {
   input: "כפתור המקור, שמחליף בין הממיר לטלוויזיה",
   menu: "כפתור התפריט",
   settings: "כפתור ההגדרות, עם ציור של גלגל שיניים",
+  channel_up: "כפתור הערוץ הבא",
+  channel_down: "כפתור הערוץ הקודם",
   volume_up: "כפתור הגברת הקול",
   volume_down: "כפתור הנמכת הקול",
   mute: "כפתור ההשתקה",
   subtitles: "כפתור הכתוביות",
 };
+
+// One button on the television remote does it. ask = how to check with the user; plan = the goal if it did not help.
+export const TV_ACTION = {
+  volume_up: { how: "לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שהקול חזק מספיק.", ask: "האם שומעים טוב?", problem: "tv_no_sound" },
+  volume_down: { how: "לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שהקול שקט מספיק.", ask: "האם הקול בסדר עכשיו?", goal: "להנמיך את הקול" },
+  mute: { ask: "האם זה עזר?", problem: "tv_no_sound" },
+  channel_up: { ask: "האם הערוץ התחלף?", goal: "לעבור לערוץ הבא" },
+  channel_down: { ask: "האם הערוץ התחלף?", goal: "לעבור לערוץ הקודם" },
+  power: { ask: "האם זה עבד?", problem: "tv_wont_start" },
+  input: { ask: "האם רואים עכשיו את מה שרציתם?", goal: "לעבור למקור של הממיר" },
+};
+export const tvSentence = (action, place) => `${TV_ACTION[action].how || `לחצו פעם אחת על הכפתור המסומן בתמונה. זה ${BUTTON[action]}.`}${place ? ` הוא ${place}.` : ""}`;
 
 const TEMP_MIN = 16, TEMP_MAX = 30;
 export const clampTemp = (n) => Math.min(TEMP_MAX, Math.max(TEMP_MIN, Math.round(n)));
@@ -56,6 +90,14 @@ export function whereOnRemote(box, all, body = null) {
   return h ? `${v} של השלט, ${h}` : `${v} של השלט`;
 }
 
+// Is there really a controller in the photo? Only then may the photo be frozen and shown.
+export function hasController(r, kinds = ["ac_remote", "ac_wall_panel"]) {
+  if (!kinds.includes(r?.device)) return false;
+  const [y0, x0, y1, x1] = goodBox(r.device_box) ? r.device_box : [0, 0, 0, 0];
+  const large = (y1 - y0) * (x1 - x0) > 15000;                    // at least 1.5% of the picture
+  return large && (goodBox(r.display_box) || (r.buttons || []).filter((b) => goodBox(b.box)).length >= 2);
+}
+
 export function findButton(reading, role) {
   const same = { temp_up: ["temp_up", "up"], temp_down: ["temp_down", "down"] }[role] || [role];
   for (const r of same) { const b = (reading.buttons || []).find((x) => x.role === r && goodBox(x.box)); if (b) return b; }
@@ -64,8 +106,8 @@ export function findButton(reading, role) {
 
 // Puts the second, enlarged look at the buttons together with the first one.
 // `area` is the part of the photo that was enlarged, 0-1000: [ymin, xmin, ymax, xmax].
-export function mergeButtons(first, located, area) {
-  const h = (area[2] - area[0]) / 1000, w = (area[3] - area[1]) / 1000;
+export function mergeButtons(first, located, area, asked = ["mode", "power", "temp_up", "temp_down", "up", "down"]) {
+  const roles = new Set(asked), h = (area[2] - area[0]) / 1000, w = (area[3] - area[1]) / 1000;
   const out = [];
   for (const b of located || []) {
     if (!goodBox(b.box) || out.some((x) => x.role === b.role)) continue;
@@ -78,12 +120,14 @@ export function mergeButtons(first, located, area) {
     out.push({ role: b.role, printed: b.printed, box });
   }
   // One long button for both directions, returned twice whole: use its halves.
-  const up = out.find((b) => b.role === "temp_up"), down = out.find((b) => b.role === "temp_down");
-  if (up && down && Math.abs(up.box[0] - down.box[0]) < 8 && Math.abs(up.box[2] - down.box[2]) < 8 && Math.abs(up.box[1] - down.box[1]) < 8) {
-    const mid = (up.box[0] + up.box[2]) / 2;
-    up.box = [up.box[0], up.box[1], mid, up.box[3]]; down.box = [mid, down.box[1], down.box[2], down.box[3]];
+  for (const pair of ["temp", "volume", "channel"]) {
+    const up = out.find((b) => b.role === pair + "_up"), down = out.find((b) => b.role === pair + "_down");
+    if (up && down && Math.abs(up.box[0] - down.box[0]) < 8 && Math.abs(up.box[2] - down.box[2]) < 8 && Math.abs(up.box[1] - down.box[1]) < 8) {
+      const mid = (up.box[0] + up.box[2]) / 2;
+      up.box = [up.box[0], up.box[1], mid, up.box[3]]; down.box = [mid, down.box[1], down.box[2], down.box[3]];
+    }
   }
-  const keep = first.filter((b) => !["mode", "power", "temp_up", "temp_down", "up", "down"].includes(b.role));
+  const keep = first.filter((b) => !roles.has(b.role));
   // The enlarged look decides: a button it does not find is not marked.
   return out.length ? [...out, ...keep] : first;
 }
@@ -185,8 +229,11 @@ export function agree(readings) {
 
 export function pressSentence(step, place) {
   const at = place ? ` הוא ${place}.` : "";
-  const u = step.until || {};
-  if (u.mode && step.look) return `הסתכלו על המסך של השלט. אם אין שם סימן של ${MODE[u.mode].sign}, לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שהוא מופיע.${at}`;
+  const u = step.until || {}, wait = "לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד";
+  // The word itself is shown on the screen, because it may be in English. The voice says what it means.
+  if (u.mode && step.either && !step.look) return `${wait} שמופיע על השלט סימן של ${MODE[u.mode].sign}, או המילה שמופיעה כאן בטלפון.${at}`;
+  if (u.mode && step.word && !step.look) return `${wait} שעל השלט כתובה המילה שמופיעה כאן בטלפון. פירוש המילה: ${MODE[u.mode].name}.${at}`;
+  if (u.mode && step.look) return `הסתכלו על המסך של השלט. אם אין שם סימן של ${MODE[u.mode].sign}, או את המילה שמופיעה כאן בטלפון, לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שזה מופיע.${at}`;
   if (u.mode) return `לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שמופיע על השלט סימן של ${MODE[u.mode].sign}.${at}`;
   if (u.temp) return `לחצו על הכפתור המסומן בתמונה, לחיצה ועוד לחיצה, עד שכתוב על השלט ${u.temp}.${at}`;
   return `לחצו פעם אחת על הכפתור המסומן בתמונה. זה ${BUTTON[step.role]}.${at}`;

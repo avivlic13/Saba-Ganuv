@@ -76,3 +76,52 @@ test("enlarged look at the buttons", () => {
   const f = L.mergeButtons([], [{ role: "mode", printed: "fan", box: [0, 0, 100, 100] }, { role: "power", printed: "", box: [0, 0, 100, 100] }], [0, 0, 1000, 1000]);
   assert.equal(L.findButton({ buttons: f }, "mode"), null);
 });
+
+// ---------- 24 Dec feedback ----------
+import * as K from "../app/knowledge/index.js";
+import * as AI from "../app/ai.js";
+import tv from "../app/knowledge/tv.js";
+const remote = (o) => ({ device: "ac_remote", device_box: [100, 300, 900, 700], display_box: [150, 350, 300, 650], buttons: [], ...o });
+
+test("a photo without a controller is never accepted", () => {
+  assert.ok(L.hasController(remote()));
+  for (const device of ["none", "other", "ac_unit", "tv_screen", "several"]) assert.ok(!L.hasController(remote({ device })));
+  assert.ok(!L.hasController(remote({ device_box: [] }))); assert.ok(!L.hasController(remote({ display_box: [] })));
+  assert.ok(!L.hasController(null)); assert.ok(L.hasController(remote({ device: "tv_remote" }), ["tv_remote"]));
+});
+test("the mode written as a word, with no sun or snowflake", () => {
+  for (const [w, m] of [["Heat", "heat"], ["HOT", "heat"], ["חימום", "heat"], ["Cool", "cool"], ["cold", "cool"], ["קירור", "cool"], ["Fan", "fan"], ["Dry", "dry"], ["Auto", "auto"]])
+    assert.equal(L.withWord({ mode: "not_shown", mode_text: w }).mode, m);
+  assert.equal(L.withWord({ mode: "cool", mode_text: "AUTO" }).mode, "cool");      // AUTO is the fan speed there
+  assert.equal(L.withWord({ mode: "heat", mode_text: "" }).mode, "heat");
+  assert.equal(L.targetWord("cool", { mode_text: "Heat" }), "Cool"); assert.equal(L.targetWord("cool", { mode_text: "HEAT" }), "COOL");
+  assert.equal(L.targetWord("cool", { mode_text: "חימום" }), "קירור"); assert.equal(L.targetWord("cool", { mode_text: "" }), "");
+  const s = L.pressSentence({ role: "mode", until: { mode: "cool" }, word: "Cool" }, "");
+  assert.doesNotMatch(s, /[A-Za-z]|פתית/); assert.match(s, /קירור/);
+  assert.match(L.pressSentence({ role: "mode", until: { mode: "cool" }, word: "Cool", either: true }, ""), /פתית שלג, או המילה/);
+});
+test("each device gets only its own knowledge, and only facts of its brand", () => {
+  assert.equal(K.setFor("ac_wall_panel"), "ac"); assert.equal(K.setFor("tv_remote"), "tv"); assert.equal(K.setFor("none"), null);
+  const t = K.contextFor("tv", { brand: "SAMSUNG", query: "אני רוצה כתוביות בעברית" });
+  assert.match(t, /Samsung subtitles/); assert.doesNotMatch(t, /LG:|snowflake|yes box/);
+  assert.equal(K.contextFor("computer"), ""); assert.equal(K.contextFor("phone"), "");
+  assert.doesNotMatch(K.contextFor("ac"), /Netflix/);
+});
+test("television buttons: Hebrew sentences for every action", () => {
+  for (const a of Object.keys(L.TV_ACTION)) { const s = L.tvSentence(a, "באמצע השלט") + L.TV_ACTION[a].ask; assert.doesNotMatch(s, /[A-Za-z]|undefined/); assert.ok(L.BUTTON[a]); }
+  for (const x of tv.instead) assert.doesNotMatch(x.say, /[A-Za-z]/);
+});
+test("a volume rocker returned twice whole is split into halves", () => {
+  const two = [{ role: "volume_up", printed: "VOL", box: [100, 100, 500, 300] }, { role: "volume_down", printed: "VOL", box: [100, 100, 500, 300] }];
+  const out = L.mergeButtons([], two, [0, 0, 1000, 1000], ["volume_up", "volume_down"]);
+  assert.deepEqual(out.map((b) => b.box), [[100, 100, 300, 300], [300, 100, 500, 300]]);
+});
+test("answers with a wrong shape are refused", () => {
+  assert.deepEqual(AI.readJson('Sure:\n```json\n{"a":1}\n```'), { a: 1 }); assert.throws(() => AI.readJson("no"));
+  const S = { type: "OBJECT", properties: { m: { type: "STRING", enum: ["cool"] }, t: { type: "INTEGER", nullable: true } }, required: ["m"] };
+  assert.ok(AI.fits({ m: "cool", t: null }, S)); assert.ok(!AI.fits({ m: "ice" }, S)); assert.ok(!AI.fits({}, S));
+  assert.deepEqual(AI.plainSchema(S).properties.t, { type: ["integer", "null"] });
+});
+test("no model from a Chinese maker is used", () => {
+  for (const m of Object.values(AI.ORDER).flat()) assert.doesNotMatch(m, /qwen|glm|z-ai|deepseek|kimi|moonshot|minimax|baidu|tencent|xiaomi|bytedance|stepfun/i);
+});
